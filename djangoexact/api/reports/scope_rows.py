@@ -1,4 +1,7 @@
-"""GHG Protocol scope rows of a computed project: one gross flux of one source in one scenario per row.
+"""GHG Protocol scope rows of a computed project: one gross flux of one source per row, with both scenarios.
+
+A flux whose scope rule differs between the scenarios (say, a diesel pump replaced by an electric one) becomes one row
+per rule, zero in the other scenario.
 
 Scopes apply to gross fluxes per scenario, never to the balance. Each (source, flux, gas) series of the with and the
 without scenario is split year by year into emissions (positive values) and removals (negative values), summed over
@@ -109,8 +112,23 @@ class ActivitySets:
 
 
 @dataclass(frozen=True)
+class Gross:
+    """Emissions (positive yearly values) and removals (negative ones) of a flux in one scenario."""
+
+    emissions: float = 0.0
+    removals: float = 0.0
+
+    @property
+    def net(self) -> float:
+        return self.emissions + self.removals
+
+    def scaled(self, share: float) -> Gross:
+        return Gross(self.emissions * share, self.removals * share)
+
+
+@dataclass(frozen=True)
 class ScopeRow:
-    """A gross flux of one source in one scenario, summed over the year window."""
+    """A gross flux of one source, summed over the year window in each scenario."""
 
     activity_index: int
     activity_title: str
@@ -119,10 +137,13 @@ class ScopeRow:
     entry_label: str
     flux_label: str
     gas_label: str
-    scenario: ScenarioTypes
     rule: ScopeRule
-    emissions: float
-    removals: float
+    gross: dict[ScenarioTypes, Gross]
+    """Both REPORTED_SCENARIOS, zero where the flux does not occur under this rule."""
+
+    @property
+    def balance(self) -> float:
+        return self.gross[ScenarioTypes.WITH].net - self.gross[ScenarioTypes.WITHOUT].net
 
     @property
     def is_user_selectable(self) -> bool:
@@ -199,6 +220,10 @@ def _grid_loss_share(source: object, activity_code: str, scenario: ScenarioTypes
     return loss / (1 + loss) if loss and loss > 0 else 0.0
 
 
+def _with_zeros(gross: dict[ScenarioTypes, Gross]) -> dict[ScenarioTypes, Gross]:
+    return {scenario: gross.get(scenario, Gross()) for scenario in REPORTED_SCENARIOS}
+
+
 def _source_rows(
     activity: ActivitySets,
     module: ModuleSets,
@@ -206,18 +231,22 @@ def _source_rows(
     entry_label: str,
     series_by_scenario: dict[ScenarioTypes, dict[FluxKey, list[float]]],
 ) -> list[ScopeRow]:
-    """Rows of one source, With and Without of the same flux side by side; all-zero fluxes are skipped."""
+    """Rows of one source, one per flux and scope rule; all-zero fluxes are skipped."""
     rows = []
     flux_keys = dict.fromkeys(key for series in series_by_scenario.values() for key in series)
     for activity_code, gas_code in flux_keys:
+        gross_by_rule: dict[ScopeRule, dict[ScenarioTypes, Gross]] = {}
+        losses_by_rule: dict[ScopeRule, dict[ScenarioTypes, Gross]] = {}
         for scenario in REPORTED_SCENARIOS:
-            series = series_by_scenario[scenario].get((activity_code, gas_code))
-            if series is None:
+            gross = Gross(*split_gross(series_by_scenario[scenario].get((activity_code, gas_code), [])))
+            if gross == Gross():
                 continue
-            emissions, removals = split_gross(series)
-            if emissions == 0 and removals == 0:
-                continue
+            rule = scope_rule_for(source, activity_code, gas_code, scenario)
             loss_share = _grid_loss_share(source, activity_code, scenario)
+            gross_by_rule.setdefault(rule, {})[scenario] = gross.scaled(1 - loss_share)
+            if loss_share:
+                losses_by_rule.setdefault(rule, {})[scenario] = gross.scaled(loss_share)
+        for rule, gross_by_scenario in gross_by_rule.items():
             row = ScopeRow(
                 activity_index=activity.index,
                 activity_title=activity.title,
@@ -226,19 +255,16 @@ def _source_rows(
                 entry_label=entry_label,
                 flux_label=inventory_label(module.module, activity_code),
                 gas_label=_gas_label(gas_code),
-                scenario=scenario,
-                rule=scope_rule_for(source, activity_code, gas_code, scenario),
-                emissions=emissions * (1 - loss_share),
-                removals=removals * (1 - loss_share),
+                rule=rule,
+                gross=_with_zeros(gross_by_scenario),
             )
             rows.append(row)
-            if loss_share:
+            if rule in losses_by_rule:
                 rows.append(replace(
                     row,
                     flux_label=f"{row.flux_label} (grid losses)",
                     rule=GRID_LOSS_RULE,
-                    emissions=emissions * loss_share,
-                    removals=removals * loss_share,
+                    gross=_with_zeros(losses_by_rule[rule]),
                 ))
     return rows
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import os
+import re
 import tempfile
+import zipfile
 from datetime import datetime
 from io import BytesIO
 from typing import Any
@@ -30,6 +33,38 @@ def write_literal_cell(ws: Worksheet, row: int, column: int, value: Any) -> Cell
     cell = ws.cell(row=row, column=column, value=ILLEGAL_CHARACTERS_RE.sub("", value))
     cell.data_type = "s"
     return cell
+
+
+# A formula cell as openpyxl saves it, with an empty result (the spelling depends on whether lxml is installed).
+_FORMULA_WITHOUT_RESULT = re.compile(r'(<c r="([A-Z]+[0-9]+)"[^>]*><f>[^<]*</f>)<v\s*(?:/>|></v>)')
+
+
+def write_formula_cell(ws: Worksheet, row: int, column: int, formula: str, result: float) -> Cell:
+    """Write ``formula`` and remember its ``result``, which ``ExcelFileManager.finalize`` stores in the file.
+
+    Excel shows the stored result where it does not calculate (Protected View, previews) and recalculates elsewhere.
+    """
+    cell = ws.cell(row=row, column=column, value=formula)
+    # NaN and infinity are not valid cell values, and would make Excel report the file as corrupt.
+    if math.isfinite(result):
+        vars(ws).setdefault("formula_results", {})[cell.coordinate] = float(result)
+    return cell
+
+
+def _store_formula_results(data: bytes, workbook: pxl.Workbook) -> bytes:
+    """Fill in the formula results, which openpyxl cannot save next to a formula."""
+    results_by_path = {ws.path.lstrip("/"): getattr(ws, "formula_results", {}) for ws in workbook.worksheets}
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        for item in source.infolist():
+            content = source.read(item)
+            results = results_by_path.get(item.filename)
+            if results:
+                content = _FORMULA_WITHOUT_RESULT.sub(
+                    lambda m: f"{m[1]}<v>{results[m[2]]!r}</v>" if m[2] in results else m[0], content.decode()
+                ).encode()
+            target.writestr(item, content)
+    return out.getvalue()
 
 
 class ExcelFileManager:
@@ -62,8 +97,7 @@ class ExcelFileManager:
         """Serialize the workbook to bytes and optionally save to disk."""
         buf = BytesIO()
         self._workbook.save(buf)
-        buf.seek(0)
-        data = buf.getvalue()
+        data = _store_formula_results(buf.getvalue(), self._workbook)
 
         if os.environ.get("EXACT_SAVE_REPORTS_TO_FILE"):
             reports_dir = os.path.join(tempfile.gettempdir(), "reports")
