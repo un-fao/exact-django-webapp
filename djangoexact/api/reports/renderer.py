@@ -56,7 +56,7 @@ from .constants import (
     WS_SHADOW_PRICE,
 )
 from .data_types import ActivityResult, ModuleResult, ProjectResult, ResultRow
-from .excel_manager import ExcelFileManager, write_literal_cell
+from .excel_manager import ExcelFileManager, write_formula_cell, write_literal_cell
 from .scopes_sheet import write_scope_sheets
 
 _ORANGE = PatternFill(start_color="fce4d6", end_color="fce4d6", fill_type="solid")
@@ -390,7 +390,8 @@ class ExcelRenderer:
             ).fill = _ORANGE
 
         ws.cell(row=npv_start + 1, column=1, value="Insert rate of discounting")
-        rate_cell = ws.cell(row=npv_start + 1, column=3, value=0.05)
+        rate = 0.05
+        rate_cell = ws.cell(row=npv_start + 1, column=3, value=rate)
         rate_cell.number_format = "0%"
         rate_ref = f"$C${npv_start + 1}"
 
@@ -431,41 +432,39 @@ class ExcelRenderer:
             SPC_ROW_WITH_HIGH: with_high_row,
         }
 
+        def number(row: int, col: int) -> float:
+            return ws.cell(row=row, column=col).value or 0  # a blank cell counts as 0 in an Excel formula
+
+        present_value_sums = dict.fromkeys(discounted_map.values(), 0.0)
         num_years = self.result.last_year - self.result.start_year
         for i in range(num_years):
             col = i + DATA_COL_START
             col_letter = get_column_letter(col)
-            ws.cell(row=npv_year_row, column=col, value=f"={col_letter}2")
+            year = number(SPC_ROW_YEAR, col)
+            write_formula_cell(ws, npv_year_row, col, f"={col_letter}2", year)
             for spc_row, npv_row in undiscounted_map.items():
-                ws.cell(
-                    row=npv_row, column=col,
-                    value=f"={col_letter}{spc_row}",
-                )
+                write_formula_cell(ws, npv_row, col, f"={col_letter}{spc_row}", number(spc_row, col))
             for spc_row, npv_row in discounted_map.items():
-                ws.cell(
-                    row=npv_row, column=col,
-                    value=f"=-{col_letter}{spc_row}/(1+{rate_ref})^({col_letter}$2-$B$2)",
+                present_value = -number(spc_row, col) / (1 + rate) ** (year - number(SPC_ROW_YEAR, DATA_COL_START))
+                present_value_sums[npv_row] += present_value
+                write_formula_cell(
+                    ws, npv_row, col,
+                    f"=-{col_letter}{spc_row}/(1+{rate_ref})^({col_letter}$2-$B$2)", present_value,
                 )
 
         # Summed present value rows (column B only)
         if num_years > 0:
             last_col_letter = get_column_letter(DATA_COL_START + num_years - 1)
-            ws.cell(
-                row=wo_sum_low_row, column=DATA_COL_START,
-                value=f"=SUM(B{wo_low_row}:{last_col_letter}{wo_low_row})",
-            )
-            ws.cell(
-                row=wo_sum_high_row, column=DATA_COL_START,
-                value=f"=SUM(B{wo_high_row}:{last_col_letter}{wo_high_row})",
-            )
-            ws.cell(
-                row=with_sum_low_row, column=DATA_COL_START,
-                value=f"=SUM(B{with_low_row}:{last_col_letter}{with_low_row})",
-            )
-            ws.cell(
-                row=with_sum_high_row, column=DATA_COL_START,
-                value=f"=SUM(B{with_high_row}:{last_col_letter}{with_high_row})",
-            )
+            for sum_row, npv_row in (
+                (wo_sum_low_row, wo_low_row),
+                (wo_sum_high_row, wo_high_row),
+                (with_sum_low_row, with_low_row),
+                (with_sum_high_row, with_high_row),
+            ):
+                write_formula_cell(
+                    ws, sum_row, DATA_COL_START,
+                    f"=SUM(B{npv_row}:{last_col_letter}{npv_row})", present_value_sums[npv_row],
+                )
 
         # Nominal SPC table
         ws.cell(
