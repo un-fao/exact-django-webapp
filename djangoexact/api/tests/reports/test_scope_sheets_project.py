@@ -22,6 +22,7 @@ from api.tests.unit.utils import APITestCaseMixin
 DIESEL = "Gasoil/Diesel Oil"
 STORAGE_ENTRY = "Cold store"
 ELECTRICITY_EF = 0.5
+TRANSMISSION_LOSS = 0.2
 TOLERANCE_TCO2E = 1e-6
 
 
@@ -52,6 +53,7 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
                      "quantity_consumed_per_year_wo": 100}
             # The project country may lack an electricity EF row.
             data |= {f"electricity_ef_t2_{s}": ELECTRICITY_EF for s in ("start", "w", "wo")}
+            data |= {f"transmission_loss_t2_{s}": TRANSMISSION_LOSS for s in ("start", "w", "wo")}
             response = self.edit_module(entry, self.user, data)
             self.assertEqual(response.status_code, 200, response.data)
 
@@ -95,7 +97,15 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
         self.assertTrue(diesel and electricity, [r[AssignmentCol.ENTRY] for r in rows])
         self.assertEqual({(r[AssignmentCol.SCOPE], r[AssignmentCol.USER_SELECTABLE]) for r in diesel},
                          {("Scope 1", "Yes")})
-        self.assertEqual({r[AssignmentCol.SCOPE] for r in electricity}, {"Scope 2"})
+        for code in ("w", "wo"):
+            consumption, losses = [r for r in electricity if r[AssignmentCol.SCENARIO_CODE] == code]
+            self.assertEqual([r[AssignmentCol.SCOPE] for r in (consumption, losses)], ["Scope 2", "Scope 3"])
+            self.assertEqual(
+                (losses[AssignmentCol.USER_SELECTABLE], losses[AssignmentCol.SCOPE3_CATEGORY]), ("No", 3)
+            )
+            self.assertAlmostEqual(
+                losses[AssignmentCol.EMISSIONS] / consumption[AssignmentCol.EMISSIONS], TRANSMISSION_LOSS
+            )
         diesel_cells = {f"G{r['row']}" for r in diesel}
         diesel_lists = {dv.formula1 for dv in wb[WS_SCOPE_ASSIGNMENT].data_validations.dataValidation
                         if diesel_cells & {rng.coord for rng in dv.sqref.ranges}}

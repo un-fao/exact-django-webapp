@@ -156,6 +156,64 @@ class RowBuilderTests(SimpleTestCase):
         self.assertEqual([(r.entry_label, r.emissions) for r in rows], [("Energy 1", 30)])
 
 
+class Aquaculture:
+    pass
+
+
+class IrrigationPhase:
+    def __init__(self, fuel_w: str):
+        self.fuel_type_w = SimpleNamespace(name_en=fuel_w)
+
+
+class GridLossTests(SimpleTestCase):
+    def rows(self, source, flux="Electricity", gas="CO2", values=(11.0, -11.0, 22.0)):
+        module = ModuleSets(1, "Module", Energy(), [cached(flux, gas, list(values))], [],
+                            (EntrySets(source, "E", [cached(flux, gas, list(values))], []),))
+        return build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
+
+    def entry(self, loss):
+        entry = EnergyEntry()
+        entry.transmission_loss_t2_w = loss
+        return entry
+
+    def assert_split(self, rows, loss=0.1, emissions=33.0, removals=-11.0):
+        base, losses = rows
+        self.assertAlmostEqual(base.emissions + losses.emissions, emissions)
+        self.assertAlmostEqual(base.removals + losses.removals, removals)
+        self.assertAlmostEqual(losses.emissions / base.emissions, loss)
+        self.assertEqual((losses.rule.default, losses.rule.allowed, losses.rule.scope3_category),
+                         (Scope.SCOPE_3, (Scope.SCOPE_3,), 3))
+        self.assertEqual(losses.flux_label, f"{base.flux_label} (grid losses)")
+
+    def test_electricity_is_split_into_consumption_and_losses(self):
+        rows = self.rows(self.entry(0.25))
+        self.assert_split(rows, loss=0.25)
+        self.assertEqual(rows[0].rule.default, Scope.SCOPE_2)
+
+    def test_fluxes_without_grid_losses_stay_whole(self):
+        for name, source, flux in (
+            ("zero loss", self.entry(0), "Electricity"),
+            ("aquaculture has no loss field", Aquaculture(), "Electricity"),
+            ("fuel", self.entry(0.1), "Fuel"),
+        ):
+            with self.subTest(name):
+                row, = self.rows(source, flux)
+                self.assertEqual((row.emissions, row.removals), (33, -11))
+
+    def test_irrigation_losses_use_the_calculators_parameter_and_only_for_electric_pumps(self):
+        source = IrrigationPhase("Electricity")
+        source.transmission_loss_t2_w = 0.9  # the calculator ignores it
+        with patch.object(scope_rows.ApplicationParameter.objects, "get", return_value=SimpleNamespace(value=0.1)):
+            self.assert_split(self.rows(source, "Operational Phase of Irrigation"))
+            row, = self.rows(IrrigationPhase("Diesel"), "Operational Phase of Irrigation")
+        self.assertEqual((row.emissions, row.rule.allowed), (33, (Scope.SCOPE_1, Scope.SCOPE_2)))
+
+    def test_module_level_rows_cannot_be_split(self):
+        module = ModuleSets(1, "Energy", Energy(), [cached("Electricity", "CO2", [1, 1, 1])], [])
+        row, = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
+        self.assertEqual((row.entry_label, row.emissions), (MODULE_LEVEL_ENTRY, 3))
+
+
 class Storage(Energy):
     pass
 

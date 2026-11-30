@@ -4,6 +4,8 @@ Scopes apply to gross fluxes per scenario, never to the balance. Each (source, f
 without scenario is split year by year into emissions (positive values) and removals (negative values), summed over
 the Results sheet's year window.
 
+A flux that contains grid losses becomes two rows that add up to it: the electricity and its losses.
+
 Rows reconcile with each module by construction: per flux and scenario, the entry rows plus a module-level row (the
 module set minus the entry sets) equal the module's emission set, which is what the Results sheets add up.
 
@@ -14,15 +16,16 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Sequence
 
 import api.calculators as calculators
 from api.inventory_labels import inventory_label
-from api.scopes import ScopeRule, scope_rule_for
+from api.models import ApplicationParameter
+from api.scopes import GRID_LOSS_RULE, ScopeRule, pumps_with_electricity, scope_rule_for
 from api.utilities import ScenarioTypes
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from math_model.no_time_dependency_final.ghg_emissions_classes import GasTypes
+from math_model.no_time_dependency_final.ghg_emissions_classes import ActivityTypes, GasTypes
 
 from .base import NotReadyError
 from .data_types import ProjectResult
@@ -179,6 +182,23 @@ def _gas_label(gas_code: str) -> str:
     return GasTypes[gas_code].value if gas_code in GasTypes.__members__ else str(gas_code)
 
 
+def _grid_loss_share(source: object, activity_code: str, scenario: ScenarioTypes) -> float:
+    """Share of a flux that is grid transmission and distribution losses, 0 when it contains none.
+
+    The math model multiplies electricity by (1 + loss), so the losses are loss / (1 + loss) of the flux.
+    """
+    # shortcut: one share per scenario series, approximate in the ramp years when the start loss or pump type differs
+    # from the scenario's; emit losses as their own flux in the math model if ramp years must be exact.
+    loss = None
+    if activity_code == ActivityTypes.ELECTRICITY.value:
+        # Aquaculture (no losses in its math) and module-level sources have no such field.
+        loss = getattr(source, f"transmission_loss_t2_{scenario.value}", None)
+    elif activity_code == ActivityTypes.IRRIGATION_OPERATIONAL.value and pumps_with_electricity(source, scenario):
+        # IrrigationPhaseCalculator reads this parameter, never the entry's own transmission_loss_t2_*.
+        loss = ApplicationParameter.objects.get(name="transmission_loss").value
+    return loss / (1 + loss) if loss and loss > 0 else 0.0
+
+
 def _source_rows(
     activity: ActivitySets,
     module: ModuleSets,
@@ -197,7 +217,8 @@ def _source_rows(
             emissions, removals = split_gross(series)
             if emissions == 0 and removals == 0:
                 continue
-            rows.append(ScopeRow(
+            loss_share = _grid_loss_share(source, activity_code, scenario)
+            row = ScopeRow(
                 activity_index=activity.index,
                 activity_title=activity.title,
                 module_index=module.index,
@@ -207,9 +228,18 @@ def _source_rows(
                 gas_label=_gas_label(gas_code),
                 scenario=scenario,
                 rule=scope_rule_for(source, activity_code, gas_code, scenario),
-                emissions=emissions,
-                removals=removals,
-            ))
+                emissions=emissions * (1 - loss_share),
+                removals=removals * (1 - loss_share),
+            )
+            rows.append(row)
+            if loss_share:
+                rows.append(replace(
+                    row,
+                    flux_label=f"{row.flux_label} (grid losses)",
+                    rule=GRID_LOSS_RULE,
+                    emissions=emissions * loss_share,
+                    removals=removals * loss_share,
+                ))
     return rows
 
 

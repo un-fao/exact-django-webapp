@@ -153,14 +153,13 @@ def _write_scope_lists(wb: Workbook, list_ranges: dict[tuple[Scope, ...], str]) 
 
 def _write_assignment_row(ws: Worksheet, row_number: int, row: ScopeRow) -> None:
     rule = row.rule
-    note = f"Pending review: {rule.note}" if rule.pending_review else rule.note
     for column, text in (
         (AssignmentCol.ACTIVITY, row.activity_title),
         (AssignmentCol.MODULE, row.module_title),
         (AssignmentCol.ENTRY, row.entry_label),
         (AssignmentCol.FLUX, row.flux_label),
         (AssignmentCol.GAS, row.gas_label),
-        (AssignmentCol.NOTE, note),
+        (AssignmentCol.NOTE, rule.note),
     ):
         write_literal_cell(ws, row_number, column, str(text))
     ws.cell(row=row_number, column=AssignmentCol.SCENARIO, value=SCENARIO_LABELS[row.scenario])
