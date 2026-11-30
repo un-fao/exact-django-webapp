@@ -13,8 +13,16 @@ import openpyxl as pxl
 
 import api.models as models
 from api.reports import generate_excel_report, scope_rows
-from api.reports.constants import DATA_COL_START, ROW_CUMULATIVE_BALANCE, WS_RESULTS
-from api.reports.scopes_sheet import ASSIGNMENT_FIRST_DATA_ROW, WS_SCOPE_ASSIGNMENT, WS_SCOPE_LISTS, AssignmentCol
+from api.reports.constants import DATA_COL_START, ROW_CUMULATIVE_BALANCE, WS_RESULTS, WS_SHADOW_PRICE
+from api.reports.scopes_sheet import (
+    ASSIGNMENT_FIRST_DATA_ROW,
+    BALANCE_COLUMN,
+    TOTAL_BALANCE_LABEL,
+    WS_RESULTS_BY_SCOPE,
+    WS_SCOPE_ASSIGNMENT,
+    WS_SCOPE_LISTS,
+    AssignmentCol,
+)
 from api.tests.factories import StorageEntryFactory
 from api.tests.unit.factories import UnitTestAnnualCroplandFactory
 from api.tests.unit.utils import APITestCaseMixin
@@ -72,6 +80,7 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
         drift = [c for c in warning.call_args_list if "differs" in c.args[0]]
         self.assertFalse(drift, "entries must add up to their module")
         wb = pxl.load_workbook(BytesIO(data))
+        self.results = pxl.load_workbook(BytesIO(data), data_only=True)
         rows = [
             {"row": row[0].row, **{column: row[column - 1].value for column in AssignmentCol}}
             for row in wb[WS_SCOPE_ASSIGNMENT].iter_rows(min_row=ASSIGNMENT_FIRST_DATA_ROW)
@@ -81,9 +90,8 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
         return rows, balance, wb
 
     def assert_rows_reconcile(self, rows: list[dict], cumulative_balance: float) -> None:
-        net = {code: sum(r[AssignmentCol.EMISSIONS] + r[AssignmentCol.REMOVALS] for r in rows
-                         if r[AssignmentCol.SCENARIO_CODE] == code) for code in ("w", "wo")}
-        self.assertAlmostEqual(net["w"] - net["wo"], cumulative_balance, delta=TOLERANCE_TCO2E)
+        balance = sum(r[AssignmentCol.BALANCE] for r in rows)
+        self.assertAlmostEqual(balance, cumulative_balance, delta=TOLERANCE_TCO2E)
 
     @staticmethod
     def entry_rows(rows: list[dict], fragment: str) -> list[dict]:
@@ -97,16 +105,12 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
         self.assertTrue(diesel and electricity, [r[AssignmentCol.ENTRY] for r in rows])
         self.assertEqual({(r[AssignmentCol.SCOPE], r[AssignmentCol.USER_SELECTABLE]) for r in diesel},
                          {("Scope 1", "Yes")})
-        for code in ("w", "wo"):
-            consumption, losses = [r for r in electricity if r[AssignmentCol.SCENARIO_CODE] == code]
-            self.assertEqual([r[AssignmentCol.SCOPE] for r in (consumption, losses)], ["Scope 2", "Scope 3"])
-            self.assertEqual(
-                (losses[AssignmentCol.USER_SELECTABLE], losses[AssignmentCol.SCOPE3_CATEGORY]), ("No", 3)
-            )
-            self.assertAlmostEqual(
-                losses[AssignmentCol.EMISSIONS] / consumption[AssignmentCol.EMISSIONS], TRANSMISSION_LOSS
-            )
-        diesel_cells = {f"G{r['row']}" for r in diesel}
+        consumption, losses = electricity
+        self.assertEqual([r[AssignmentCol.SCOPE] for r in (consumption, losses)], ["Scope 2", "Scope 3"])
+        self.assertEqual((losses[AssignmentCol.USER_SELECTABLE], losses[AssignmentCol.SCOPE3_CATEGORY]), ("No", 3))
+        for column in (AssignmentCol.EMISSIONS_W, AssignmentCol.EMISSIONS_WO):
+            self.assertAlmostEqual(losses[column] / consumption[column], TRANSMISSION_LOSS)
+        diesel_cells = {f"F{r['row']}" for r in diesel}
         diesel_lists = {dv.formula1 for dv in wb[WS_SCOPE_ASSIGNMENT].data_validations.dataValidation
                         if diesel_cells & {rng.coord for rng in dv.sqref.ranges}}
         self.assertEqual(len(diesel_lists), 1)
@@ -132,11 +136,22 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
         frozen_rows, cumulative_balance, _ = self.scope_rows_of_report()
         self.assert_rows_reconcile(frozen_rows, cumulative_balance)
         self.assertTrue(self.entry_rows(frozen_rows, STORAGE_ENTRY), "entries must come from their frozen snapshots")
-        key = [AssignmentCol.ENTRY, AssignmentCol.FLUX, AssignmentCol.GAS, AssignmentCol.SCENARIO_CODE,
-               AssignmentCol.SCOPE]
+        key = [AssignmentCol.ENTRY, AssignmentCol.FLUX, AssignmentCol.GAS, AssignmentCol.SCOPE]
         self.assertEqual([[r[c] for c in key] for r in frozen_rows], [[r[c] for c in key] for r in live_rows])
         for live, frozen in zip(live_rows, frozen_rows):
-            self.assertAlmostEqual(frozen[AssignmentCol.EMISSIONS], live[AssignmentCol.EMISSIONS],
-                                   delta=TOLERANCE_TCO2E)
-            self.assertAlmostEqual(frozen[AssignmentCol.REMOVALS], live[AssignmentCol.REMOVALS],
-                                   delta=TOLERANCE_TCO2E)
+            for column in (AssignmentCol.EMISSIONS_W, AssignmentCol.REMOVALS_W,
+                           AssignmentCol.EMISSIONS_WO, AssignmentCol.REMOVALS_WO):
+                self.assertAlmostEqual(frozen[column], live[column], delta=TOLERANCE_TCO2E)
+
+    def test_every_formula_is_stored_with_its_result(self):
+        # Excel's Protected View and previews do not calculate: a formula saved without a result reads as blank.
+        _, cumulative_balance, wb = self.scope_rows_of_report()
+        formulas = [cell for ws in wb for row in ws.iter_rows() for cell in row if cell.data_type == "f"]
+        self.assertEqual({cell.parent.title for cell in formulas}, {WS_RESULTS_BY_SCOPE, WS_SHADOW_PRICE})
+        for cell in formulas:
+            result = self.results[cell.parent.title][cell.coordinate].value
+            self.assertIsInstance(result, (int, float), f"{cell.parent.title}!{cell.coordinate} {cell.value}")
+
+        ws = self.results[WS_RESULTS_BY_SCOPE]
+        total = next(row for row in ws.iter_rows() if row[0].value == TOTAL_BALANCE_LABEL)
+        self.assertAlmostEqual(total[BALANCE_COLUMN - 1].value, cumulative_balance, delta=TOLERANCE_TCO2E)

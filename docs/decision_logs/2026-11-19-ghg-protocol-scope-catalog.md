@@ -49,6 +49,12 @@ scope sheets from it, and Phase 2 exposes it (and user choices) through the API.
   add up to the flux, so totals do not change. This covers electricity of Energy, Transport, Storage, Processing and
   Packaging entries (the entry's `transmission_loss_t2_*`) and electric irrigation pumping (the `transmission_loss`
   application parameter, which is what its calculator reads). Aquaculture and ice contain no losses in the math.
+- **The Excel shows one row and one dropdown per flux, with With, Without and Balance side by side** (2026-11-30;
+  before, each scenario had its own row). With two dropdowns, changing the scope of one scenario only moved its
+  emissions to another scope and distorted the balance per scope, although the project had not changed. The balance is
+  labelled as the project's effect: scopes still classify the gross emissions of each scenario. A flux whose scope
+  differs between the scenarios (a pump switched from diesel to electricity) has one row per scope, zero in the other
+  scenario.
 - **Ownership and control are a Phase 2 question.** Where the scope depends on ownership (vessels, contracted
   pumping, outsourced storage or transport, waste treated off site), the default follows the team doc and the
   alternative is listed in `allowed`. Phase 2 lets the user choose; this slice stores no choice.

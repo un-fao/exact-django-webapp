@@ -22,6 +22,7 @@ from api.reports.scope_rows import (
     MODULE_LEVEL_ENTRY,
     ActivitySets,
     EntrySets,
+    Gross,
     ModuleSets,
     build_scope_rows,
     split_gross,
@@ -84,8 +85,10 @@ def cropland_module(index=2, activity_index=1, activity_title="Activity A") -> A
     return ActivitySets(activity_index, activity_title, (module,))
 
 
-def row_by(rows, entry, scenario):
-    return next(r for r in rows if r.entry_label == entry and r.scenario is scenario)
+def row_by(rows, entry):
+    """The only row of an entry: both scenarios of a flux share it unless their scope rules differ."""
+    row, = (r for r in rows if r.entry_label == entry)
+    return row
 
 
 class RowBuilderTests(SimpleTestCase):
@@ -94,39 +97,44 @@ class RowBuilderTests(SimpleTestCase):
 
     def test_entries_get_their_own_rows_with_the_entry_class_scope(self):
         rows = build_scope_rows([energy_module()], YEARS)
-        diesel_w = row_by(rows, "Energy 1: Diesel", W)
-        self.assertEqual((diesel_w.emissions, diesel_w.removals), (30, 0))
-        self.assertEqual(diesel_w.rule.default, Scope.SCOPE_1)
-        self.assertEqual(diesel_w.rule.allowed, (Scope.SCOPE_1, Scope.SCOPE_3))
-        self.assertEqual(diesel_w.gas_label, "CO2")
-        self.assertEqual(row_by(rows, "Energy 2: Electricity", W).rule.default, Scope.SCOPE_2)
+        diesel = row_by(rows, "Energy 1: Diesel")
+        self.assertEqual((diesel.gross, diesel.balance), ({W: Gross(30, 0), WO: Gross(15, 0)}, 15))
+        self.assertEqual(diesel.rule.default, Scope.SCOPE_1)
+        self.assertEqual(diesel.rule.allowed, (Scope.SCOPE_1, Scope.SCOPE_3))
+        self.assertEqual(diesel.gas_label, "CO2")
+        self.assertEqual(row_by(rows, "Energy 2: Electricity").rule.default, Scope.SCOPE_2)
 
     def test_module_sets_equal_to_the_entries_leave_no_module_level_row(self):
         rows = build_scope_rows([energy_module()], YEARS)
         self.assertFalse([r for r in rows if r.entry_label == MODULE_LEVEL_ENTRY])
 
-    def test_all_zero_fluxes_are_skipped(self):
-        rows = build_scope_rows([energy_module()], YEARS)
-        self.assertFalse([r for r in rows if r.entry_label == "Energy 2: Electricity" and r.scenario is WO])
+    def test_a_flux_missing_in_one_scenario_is_zero_there(self):
+        row = row_by(build_scope_rows([energy_module()], YEARS), "Energy 2: Electricity")
+        self.assertEqual((row.gross, row.balance), ({W: Gross(12, 0), WO: Gross(0, 0)}, 12))
 
-    def test_module_without_entries_is_one_module_level_row_per_flux_and_scenario(self):
+    def test_all_zero_fluxes_are_skipped(self):
+        zeros = [cached("Biomass", "CO2", [0, 0, 0])]
+        module = ModuleSets(1, "Annual Cropland", AnnualCropland(), zeros, zeros)
+        self.assertEqual(build_scope_rows([ActivitySets(1, "A", (module,))], YEARS), [])
+
+    def test_module_without_entries_is_one_module_level_row_per_flux(self):
         rows = build_scope_rows([cropland_module()], YEARS)
-        self.assertEqual([(r.entry_label, r.scenario, r.emissions, r.removals) for r in rows],
-                         [(MODULE_LEVEL_ENTRY, W, 1, -6), (MODULE_LEVEL_ENTRY, WO, 3, 0)])
+        self.assertEqual([(r.entry_label, r.gross, r.balance) for r in rows],
+                         [(MODULE_LEVEL_ENTRY, {W: Gross(1, -6), WO: Gross(3, 0)}, -8)])
         self.assertEqual(rows[0].rule.allowed, (Scope.SCOPE_1,))
         self.assertEqual(rows[0].flux_label, "Biomass Carbon stock")
 
     def test_year_window_cuts_longer_series(self):
         rows = build_scope_rows([cropland_module()], year_count=2)
-        self.assertEqual((rows[0].emissions, rows[0].removals), (0, -6))
+        self.assertEqual(rows[0].gross[W], Gross(0, -6))
 
     def test_entry_drift_becomes_a_module_level_row_and_is_logged(self):
         entry = EntrySets(EnergyEntry(), "Energy 1", [cached("Fuel", "CO2", [8, 8, 8])], [])
         module = ModuleSets(5, "Energy", Energy(), [cached("Fuel", "CO2", [10, 10, 10])], [], (entry,))
         with patch.object(scope_rows.log, "warning") as warning:
             rows = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
-        residual = row_by(rows, MODULE_LEVEL_ENTRY, W)
-        self.assertEqual(residual.emissions, 6)
+        residual = row_by(rows, MODULE_LEVEL_ENTRY)
+        self.assertEqual(residual.gross[W].emissions, 6)
         self.assertEqual(residual.rule.default, Scope.SCOPE_1)
         warning.assert_called_once()
         self.assertEqual(warning.call_args.args[1:6], (5, "Fuel", "CO2", 6, 2))
@@ -141,7 +149,7 @@ class RowBuilderTests(SimpleTestCase):
 
     def test_rows_reconcile_with_the_module_sets(self):
         rows = build_scope_rows([energy_module(), cropland_module(activity_index=2)], YEARS)
-        net = {s: sum(r.emissions + r.removals for r in rows if r.scenario is s) for s in (W, WO)}
+        net = {s: sum(r.gross[s].net for r in rows) for s in (W, WO)}
         self.assertEqual(net[W], 30 + 12 - 5)
         self.assertEqual(net[WO], 15 + 3)
 
@@ -153,7 +161,7 @@ class RowBuilderTests(SimpleTestCase):
         entry = EntrySets(EnergyEntry(), "Energy 1", live, [])
         module = ModuleSets(1, "Energy", Energy(), [cached("Fuel", "CO2", [10, 10, 10])], [], (entry,))
         rows = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
-        self.assertEqual([(r.entry_label, r.emissions) for r in rows], [("Energy 1", 30)])
+        self.assertEqual([(r.entry_label, r.gross[W].emissions) for r in rows], [("Energy 1", 30)])
 
 
 class Aquaculture:
@@ -161,8 +169,9 @@ class Aquaculture:
 
 
 class IrrigationPhase:
-    def __init__(self, fuel_w: str):
+    def __init__(self, fuel_w: str, fuel_wo: str = "Diesel"):
         self.fuel_type_w = SimpleNamespace(name_en=fuel_w)
+        self.fuel_type_wo = SimpleNamespace(name_en=fuel_wo)
 
 
 class GridLossTests(SimpleTestCase):
@@ -178,9 +187,10 @@ class GridLossTests(SimpleTestCase):
 
     def assert_split(self, rows, loss=0.1, emissions=33.0, removals=-11.0):
         base, losses = rows
-        self.assertAlmostEqual(base.emissions + losses.emissions, emissions)
-        self.assertAlmostEqual(base.removals + losses.removals, removals)
-        self.assertAlmostEqual(losses.emissions / base.emissions, loss)
+        base_w, losses_w = base.gross[W], losses.gross[W]
+        self.assertAlmostEqual(base_w.emissions + losses_w.emissions, emissions)
+        self.assertAlmostEqual(base_w.removals + losses_w.removals, removals)
+        self.assertAlmostEqual(losses_w.emissions / base_w.emissions, loss)
         self.assertEqual((losses.rule.default, losses.rule.allowed, losses.rule.scope3_category),
                          (Scope.SCOPE_3, (Scope.SCOPE_3,), 3))
         self.assertEqual(losses.flux_label, f"{base.flux_label} (grid losses)")
@@ -198,7 +208,7 @@ class GridLossTests(SimpleTestCase):
         ):
             with self.subTest(name):
                 row, = self.rows(source, flux)
-                self.assertEqual((row.emissions, row.removals), (33, -11))
+                self.assertEqual(row.gross[W], Gross(33, -11))
 
     def test_irrigation_losses_use_the_calculators_parameter_and_only_for_electric_pumps(self):
         source = IrrigationPhase("Electricity")
@@ -206,12 +216,35 @@ class GridLossTests(SimpleTestCase):
         with patch.object(scope_rows.ApplicationParameter.objects, "get", return_value=SimpleNamespace(value=0.1)):
             self.assert_split(self.rows(source, "Operational Phase of Irrigation"))
             row, = self.rows(IrrigationPhase("Diesel"), "Operational Phase of Irrigation")
-        self.assertEqual((row.emissions, row.rule.allowed), (33, (Scope.SCOPE_1, Scope.SCOPE_2)))
+        self.assertEqual((row.gross[W].emissions, row.rule.allowed), (33, (Scope.SCOPE_1, Scope.SCOPE_2)))
 
     def test_module_level_rows_cannot_be_split(self):
         module = ModuleSets(1, "Energy", Energy(), [cached("Electricity", "CO2", [1, 1, 1])], [])
         row, = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
-        self.assertEqual((row.entry_label, row.emissions), (MODULE_LEVEL_ENTRY, 3))
+        self.assertEqual((row.entry_label, row.gross[W].emissions), (MODULE_LEVEL_ENTRY, 3))
+
+    def both_scenarios(self, source, flux, with_value, without_value):
+        sets_w, sets_wo = [cached(flux, "CO2", [with_value] * 3)], [cached(flux, "CO2", [without_value] * 3)]
+        module = ModuleSets(1, "Module", Energy(), sets_w, sets_wo, (EntrySets(source, "E", sets_w, sets_wo),))
+        return build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
+
+    def test_both_scenarios_share_the_electricity_row_and_the_loss_row(self):
+        entry = self.entry(0.25)
+        entry.transmission_loss_t2_wo = 0.0
+        electricity, losses = self.both_scenarios(entry, "Electricity", 10, 4)
+        self.assertEqual(electricity.gross, {W: Gross(24, 0), WO: Gross(12, 0)})
+        self.assertEqual(losses.gross, {W: Gross(6, 0), WO: Gross(0, 0)})
+
+    def test_a_pump_switch_gets_one_row_per_scope_and_the_balances_add_up(self):
+        flux = "Operational Phase of Irrigation"
+        with patch.object(scope_rows.ApplicationParameter.objects, "get", return_value=SimpleNamespace(value=0.25)):
+            to_electric = self.both_scenarios(IrrigationPhase("Electricity", "Diesel"), flux, 10, 4)
+            to_diesel = self.both_scenarios(IrrigationPhase("Diesel", "Electricity"), flux, 10, 4)
+        scopes = [r.rule.default for r in to_electric]
+        self.assertEqual(scopes, [Scope.SCOPE_2, Scope.SCOPE_3, Scope.SCOPE_1], "losses follow their electricity")
+        self.assertEqual([r.balance for r in to_electric], [24, 6, -12])
+        self.assertEqual([r.rule.default for r in to_diesel], [Scope.SCOPE_1, Scope.SCOPE_2, Scope.SCOPE_3])
+        self.assertAlmostEqual(sum(r.balance for r in to_diesel), 18)
 
 
 class Storage(Energy):
@@ -269,8 +302,8 @@ class EntryCollectionTests(SimpleTestCase):
             rows = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
         fuel = next(r for r in rows if r.entry_label == "StorageEntry 1" and r.flux_label == "Fuel")
         self.assertEqual((fuel.rule.default, fuel.rule.scope3_category), (Scope.SCOPE_1, 4))
-        residual = row_by(rows, MODULE_LEVEL_ENTRY, W)
-        self.assertEqual((residual.flux_label, residual.removals), ("Storage", -3))
+        residual = row_by(rows, MODULE_LEVEL_ENTRY)
+        self.assertEqual((residual.flux_label, residual.gross[W].removals), ("Storage", -3))
         warning.assert_called_once()
 
     def test_other_infrastructure_gets_its_own_settlement_row_without_a_drift_warning(self):
@@ -295,7 +328,7 @@ class EntryCollectionTests(SimpleTestCase):
         with patch.object(scope_rows.log, "warning") as warning:
             rows = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
         infrastructure_row = next(r for r in rows if r.entry_label == "OtherInfrastructure 2")
-        self.assertEqual((infrastructure_row.emissions, infrastructure_row.rule.default), (12, Scope.SCOPE_3))
+        self.assertEqual((infrastructure_row.gross[W].emissions, infrastructure_row.rule.default), (12, Scope.SCOPE_3))
         self.assertFalse([r for r in rows if r.entry_label == MODULE_LEVEL_ENTRY])
         warning.assert_not_called()
 
@@ -345,7 +378,7 @@ class WorkbookTests(SimpleTestCase):
 
     def test_dropdowns_only_on_selectable_rows_and_read_the_lists_range(self):
         validations = self.ws.data_validations.dataValidation
-        selectable = {f"G{row[0].row}" for row in self.data_rows()
+        selectable = {f"F{row[0].row}" for row in self.data_rows()
                       if row[AssignmentCol.USER_SELECTABLE - 1].value == "Yes"}
         covered = {rng.coord for dv in validations for rng in dv.sqref.ranges}
         self.assertTrue(selectable)
@@ -362,7 +395,8 @@ class WorkbookTests(SimpleTestCase):
             scope_cell = row[AssignmentCol.SCOPE - 1]
             selectable = row[AssignmentCol.USER_SELECTABLE - 1].value == "Yes"
             self.assertEqual(scope_cell.protection.locked, not selectable, scope_cell.coordinate)
-            self.assertTrue(row[AssignmentCol.EMISSIONS - 1].protection.locked)
+            for column in (AssignmentCol.NET_W, AssignmentCol.BALANCE, AssignmentCol.EMISSIONS_WO):
+                self.assertTrue(row[column - 1].protection.locked)
 
     def test_helper_columns_are_hidden(self):
         for column in scopes_sheet.HELPER_COLUMNS:
@@ -375,9 +409,15 @@ class WorkbookTests(SimpleTestCase):
         self.assertTrue(titles)
         self.assertTrue(all(c.data_type == "s" for c in titles))
 
-    def test_net_is_a_formula_of_the_same_row(self):
-        row = scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW
-        self.assertEqual(self.ws.cell(row=row, column=AssignmentCol.NET).value, f"=L{row}+M{row}")
+    def test_values_of_both_scenarios_are_on_one_row(self):
+        cropland = next(row for row in self.data_rows() if row[AssignmentCol.MODULE - 1].value == "Annual Cropland")
+        values = {column: cropland[column - 1].value for column in AssignmentCol}
+        self.assertEqual(
+            [values[c] for c in (AssignmentCol.NET_W, AssignmentCol.NET_WO, AssignmentCol.BALANCE,
+                                 AssignmentCol.EMISSIONS_W, AssignmentCol.REMOVALS_W,
+                                 AssignmentCol.EMISSIONS_WO, AssignmentCol.REMOVALS_WO)],
+            [-5, 3, -8, 1, -6, 3, 0],
+        )
 
     def test_results_formulas_key_only_on_codes_and_labels(self):
         last = scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW + len(self.data_rows()) - 1
@@ -386,19 +426,19 @@ class WorkbookTests(SimpleTestCase):
         self.assertEqual(ws.cell(row=project_scope_1, column=1).value, "Scope 1")
         self.assertEqual(
             ws.cell(row=project_scope_1, column=2).value,
-            f"=SUMIFS('Scope Assignment'!$L$5:$L${last},'Scope Assignment'!$G$5:$G${last},\"Scope 1\","
-            f"'Scope Assignment'!$O$5:$O${last},\"w\")",
+            f"=SUMIFS('Scope Assignment'!$M$5:$M${last},'Scope Assignment'!$F$5:$F${last},\"Scope 1\")",
         )
+        self.assertIn("'Scope Assignment'!$O$5", ws.cell(row=project_scope_1, column=5).value)
         self.assertEqual(ws.cell(row=project_scope_1, column=8).value, f"=D{project_scope_1}-G{project_scope_1}")
         formulas = [c.value for row in ws.iter_rows() for c in row if str(c.value).startswith("=SUMIFS")]
         self.assertFalse([f for f in formulas if "=1+1" in f or "Activity" in f])
-        self.assertTrue([f for f in formulas if f.endswith(f"'Scope Assignment'!$Q$5:$Q${last},2)")])
+        self.assertTrue([f for f in formulas if f.endswith(f"'Scope Assignment'!$S$5:$S${last},2)")])
 
     def test_results_list_the_four_scopes_without_unassigned(self):
         ws = self.wb[WS_RESULTS_BY_SCOPE]
         first = scopes_sheet.RESULTS_FIRST_BLOCK_ROW + 2
         self.assertEqual([ws.cell(row=r, column=1).value for r in range(first, first + 5)],
-                         ["Scope 1", "Scope 2", "Scope 3", "Outside scopes", scopes_sheet.TOTAL_CHANGE_LABEL])
+                         ["Scope 1", "Scope 2", "Scope 3", "Outside scopes", scopes_sheet.TOTAL_BALANCE_LABEL])
         self.assertEqual(ws.cell(row=first + 4, column=8).value, f"=SUM(H{first}:H{first + 3})")
 
     def test_project_without_modules_still_gets_headers_and_bounded_formulas(self):
@@ -407,4 +447,4 @@ class WorkbookTests(SimpleTestCase):
         self.assertEqual(ws.cell(row=scopes_sheet.ASSIGNMENT_ROW_HEADER, column=1).value, "Activity")
         self.assertEqual(ws.cell(row=scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW, column=1).value, scopes_sheet.NO_ROWS_NOTE)
         formula = wb[WS_RESULTS_BY_SCOPE].cell(row=scopes_sheet.RESULTS_FIRST_BLOCK_ROW + 2, column=2).value
-        self.assertIn("$L$5:$L$5", formula)
+        self.assertIn("$M$5:$M$5", formula)
