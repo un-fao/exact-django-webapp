@@ -1,7 +1,7 @@
 # GHG Protocol scope catalog
 
-**Date**: 2026-11-19
-**Status**: accepted (provisional mapping; 11 topics pending review, listed below)
+**Date**: 2026-11-19, updated 2026-11-30 with the team's review
+**Status**: accepted
 
 ## Context
 
@@ -27,24 +27,28 @@ scope sheets from it, and Phase 2 exposes it (and user choices) through the API.
   fuel pump, read from that scenario's `fuel_type_*` with the calculator's exact-case check. A missing fuel type
   stays UNASSIGNED (with a note): `IrrigationPhaseCalculator` raises in that case, so there are no numbers whose
   pumping type the scope could follow.
-- **Provisional defaults come from the team's scope document.** Each rule also lists the scopes a user may pick
-  (`allowed`), the Scope 3 category where known, and `pending_review` with a note naming the open question.
-  `api/scopes.py` has 11 `pending_review=True` rule definitions (a 12th grep hit is the module docstring), one per
-  topic; derived rules (`replace(...)` of a pending rule, such as electric irrigation CO2) inherit the flag, and the
-  biomass fuel flag is applied on top of whichever FUEL rule matched, so class-specific Scope 3 categories survive. The 11 topics:
-  1. Harvested wood products (`HWP_*`): Scope 1 gross removals vs LSR product storage category.
-  2. Offsite peat extraction: depends on the peat's use (`is_peat_for_energy` is stored but unused).
-  3. Waterbodies (`Coastal Waterbodies`): inclusion depends on the waterbody's function.
-  4. Reservoirs (`Flooded Land CH4/CO2`): LSR books them as Scope 3 category 3 for electricity purchasers.
-  5. Fisheries refrigerant: should it follow vessel ownership?
-  6. Fisheries ice: stored as gas Other, labelled electricity CO2-eq; Scope 1, 2 or 3.
-  7. Manufacturing of inputs (`CO2 Equivalent VC`): confirm meaning, check double counting with value chains.
-  8. Biogenic CO2 from biomass fuels (`Fuel` CO2 when the scenario or start fuel is Wood or Charcoal, the fuel types
-     whose default CO2 factor includes biogenic CO2): Scope 1 gross vs reported outside the inventory. Fossil fuel
-     CO2 is a plain Scope 1 rule.
-  9. Grid electricity: T&D losses multiplied in, which the GHG Protocol books as Scope 3 category 3.
-  10. Irrigation pumping CO2 (fuel case): one series can mix electric and fuel pumping.
-  11. Solid waste (5 activities): not in the team doc.
+- **Defaults come from the team's scope document, as reviewed by the team (23-27 November 2026).** Each rule also
+  lists the scopes a user may pick (`allowed`) and the Scope 3 category where known. The topics that were open:
+  1. Harvested wood products (`HWP_*`): Scope 3 category 11, no other option (LSR v1.1 chapter 15, product carbon
+     storage). Wood used as fuel is accounted for in the energy modules.
+  2. Offsite peat extraction: Scope 1, selectable 1 or 3.
+  3. Waterbodies (`Coastal Waterbodies`): Scope 1, selectable 1 or 3.
+  4. Reservoirs (`Flooded Land CH4/CO2`): Scope 1, selectable 1 or 3.
+  5. Fisheries refrigerant: follows vessel ownership, which EX-ACT does not know, so Scope 1, selectable 1 or 3.
+  6. Fisheries ice: presumed made with electricity, so Scope 2, selectable 2 or 3 (made by a third party).
+  7. Manufacturing of inputs (`CO2 Equivalent VC`): Scope 3 category 1, no other option.
+  8. Biogenic CO2 from biomass fuels: Scope 1 like any fuel CO2. Reporting it separately would need LSR criteria
+     (p. 60-61) that projects are not assumed to meet.
+  9. Electricity: Scope 2, selectable 2 or 3 (used by contractors, in the Scope 3 category of the entry's fuel).
+     Aquaculture electricity is Scope 2 only. Grid losses are Scope 3 category 3, see below.
+  10. Irrigation pumping: Scope 2 if electric, 1 if fuel, derived per scenario, selectable 1 or 2. Irrigation is on
+      field by definition, so pumping is never Scope 3.
+  11. Solid waste (5 activities): Scope 3 category 5, selectable 1 or 3.
+- **Grid losses get their own rows.** The math multiplies electricity by `(1 + loss)`, so `api/reports/scope_rows.py`
+  books `loss / (1 + loss)` of the flux as Scope 3 category 3 and the rest under the electricity's own scope. The two
+  add up to the flux, so totals do not change. This covers electricity of Energy, Transport, Storage, Processing and
+  Packaging entries (the entry's `transmission_loss_t2_*`) and electric irrigation pumping (the `transmission_loss`
+  application parameter, which is what its calculator reads). Aquaculture and ice contain no losses in the math.
 - **Ownership and control are a Phase 2 question.** Where the scope depends on ownership (vessels, contracted
   pumping, outsourced storage or transport, waste treated off site), the default follows the team doc and the
   alternative is listed in `allowed`. Phase 2 lets the user choose; this slice stores no choice.
@@ -59,8 +63,12 @@ scope sheets from it, and Phase 2 exposes it (and user choices) through the API.
   The report already walks modules and entries, so it knows the source of each flux; the catalog only needs that.
 - Cost of the chosen design: the rules are data maintained by hand next to the calculators. The completeness test
   catches a new activity without a rule, but not a flux whose meaning changes under an existing activity.
-- Electricity series include grid transmission and distribution losses, so a "Scope 2" total overstates Scope 2 by
-  the loss share until the losses are split out (pending).
+- The loss split uses one loss share per scenario series. It is exact when the start and the scenario share the loss
+  (the default), and approximate in the ramp years when they differ or when irrigation switches between fuel and
+  electric pumps.
+- Rejected: **grid losses as their own flux in the math model.** Exact in every year, but it changes every calculator
+  that uses electricity, the result cache and the frozen snapshots of finalized projects.
+- A module-level row (an entry that cannot be calculated alone) knows no loss, so its losses stay in Scope 2.
 
 ## Sources
 
