@@ -1,7 +1,7 @@
 """GHG Protocol scope catalog for EX-ACT emission fluxes.
 
 A flux is one `ActivityTypes` member and one `GasTypes` member, emitted by a module or by a submodule entry.
-This module maps each flux to a provisional scope. Like `api.inventory_labels`, it is presentation-layer only:
+This module maps each flux to a scope. Like `api.inventory_labels`, it is presentation-layer only:
 the calculators and `math_model` never read it, and it runs no database queries. Importing it still needs
 Django apps to be ready, because `api.utilities` imports the models.
 
@@ -15,8 +15,7 @@ Rules are looked up from the most to the least specific key, first match wins:
 A gas of `None` in a key means "any gas". Overrides are keyed on the Python class name of the source
 (`type(source).__name__`), never on `module_type.name`, which modeltranslation translates.
 
-The defaults come from the team's scope mapping document. Rules whose scope is still under discussion carry
-`pending_review=True` and name the open question in `note`.
+The defaults come from the team's scope mapping document, as reviewed by the team in November 2026.
 """
 
 import logging
@@ -59,7 +58,6 @@ class ScopeRule:
     default: Scope
     allowed: tuple[Scope, ...]
     scope3_category: int | None = None
-    pending_review: bool = False
     note: str = ""
 
     def __post_init__(self):
@@ -139,6 +137,7 @@ WASTE_ACTIVITIES = (
 )
 
 ONLY_SCOPE_1 = (Scope.SCOPE_1,)
+SCOPE_1_OR_2 = (Scope.SCOPE_1, Scope.SCOPE_2)
 SCOPE_1_OR_3 = (Scope.SCOPE_1, Scope.SCOPE_3)
 SCOPE_2_OR_3 = (Scope.SCOPE_2, Scope.SCOPE_3)
 ONLY_SCOPE_3 = (Scope.SCOPE_3,)
@@ -152,12 +151,12 @@ FOREST_RULE = ScopeRule(
 )
 
 HARVESTED_WOOD_PRODUCT_RULE = ScopeRule(
-    Scope.SCOPE_1,
-    ONLY_SCOPE_1,
-    pending_review=True,
+    Scope.SCOPE_3,
+    ONLY_SCOPE_3,
+    scope3_category=11,
     note=(
-        "Team doc: wood products are Scope 1 gross removals. LSR v1.1 reports product carbon storage as a "
-        "separate category, never in Scope 1, and excludes forestry."
+        "Product carbon storage (LSR v1.1 chapter 15), optional to report because LSR v1.1 excludes forestry. "
+        "Wood used as fuel is accounted for in the energy modules."
     ),
 )
 
@@ -167,25 +166,20 @@ FUEL_RULE = ScopeRule(
     note="Owned or controlled combustion is Scope 1; contracted equipment or services are Scope 3.",
 )
 
-BIOGENIC_CO2_NOTE = (
-    "Biogenic CO2 from biomass fuels: team doc books it as Scope 1 gross, LSR v1.1 reports it outside the inventory."
-)
-
-# Fuel types whose default CO2 factor includes biogenic CO2 (ipcc EnergyDefaultEmissionFactor: Wood 1.75,
-# Charcoal 3.30). Ethanol is left out on purpose: its CO2 factor is about 1% of gasoline's, so the biogenic
-# share is already excluded from the number. Peat is fossil under IPCC.
-# ponytail: matched by FuelType name, add a biogenic flag on FuelType if biomass fuels are added or renamed.
-BIOGENIC_CO2_FUEL_NAMES = ("wood", "charcoal")
-
 ELECTRICITY_RULE = ScopeRule(
     Scope.SCOPE_2,
     SCOPE_2_OR_3,
-    scope3_category=3,
-    pending_review=True,
     note=(
-        "Grid transmission and distribution losses are multiplied into this flux; the GHG Protocol books "
-        "those losses as Scope 3 category 3."
+        "Purchased electricity is Scope 2; electricity used by contractors is Scope 3. Grid losses have their own "
+        "Scope 3 row, except on module-level rows, which include them."
     ),
+)
+
+GRID_LOSS_RULE = ScopeRule(
+    Scope.SCOPE_3,
+    ONLY_SCOPE_3,
+    scope3_category=3,
+    note="Transmission and distribution losses of the electricity in the row above.",
 )
 
 IRRIGATION_MIXED_SERIES_NOTE = (
@@ -193,16 +187,20 @@ IRRIGATION_MIXED_SERIES_NOTE = (
     "pumping while it carries the end scenario's scope."
 )
 
-IRRIGATION_ELECTRIC_CO2_RULE = replace(
-    ELECTRICITY_RULE,
-    note=f"Electric pumping. {ELECTRICITY_RULE.note} {IRRIGATION_MIXED_SERIES_NOTE}",
+# Irrigation is on field by definition, so pumping is never Scope 3; only its grid losses are.
+IRRIGATION_ELECTRIC_CO2_RULE = ScopeRule(
+    Scope.SCOPE_2,
+    SCOPE_1_OR_2,
+    note=f"Electric pumping; grid losses have their own Scope 3 row. {IRRIGATION_MIXED_SERIES_NOTE}",
 )
 
-IRRIGATION_FUEL_CO2_RULE = replace(
-    FUEL_RULE,
-    pending_review=True,
+IRRIGATION_FUEL_CO2_RULE = ScopeRule(
+    Scope.SCOPE_1,
+    SCOPE_1_OR_2,
     note=f"Fuel pumping. {IRRIGATION_MIXED_SERIES_NOTE}",
 )
+
+IRRIGATION_NON_CO2_RULE = ScopeRule(Scope.SCOPE_1, SCOPE_1_OR_2, note="Fuel combustion by the pump.")
 
 RuleTable = dict[tuple[ActivityTypes, GasTypes | None], ScopeRule]
 
@@ -216,10 +214,9 @@ DEFAULT_RULES: RuleTable = {
             Scope.SCOPE_3,
             SCOPE_1_OR_3,
             scope3_category=5,
-            pending_review=True,
             note=(
-                "Not in the team doc. Waste treated off site is Scope 3 category 5; on-site treatment is "
-                "Scope 1. Only fossil CO2 is computed for combustion."
+                "Waste treated off site is Scope 3 category 5; on-site treatment is Scope 1. Only fossil CO2 is "
+                "computed for combustion."
             ),
         )
         for activity in WASTE_ACTIVITIES
@@ -234,13 +231,11 @@ DEFAULT_RULES: RuleTable = {
         Scope.SCOPE_1,
         SCOPE_1_OR_3,
         scope3_category=10,
-        pending_review=True,
         note="Depends on the peat's use (is_peat_for_energy is stored but not read by the calculation).",
     ),
     (ActivityTypes.COASTAL_WATERBODIES, None): ScopeRule(
         Scope.SCOPE_1,
         SCOPE_1_OR_3,
-        pending_review=True,
         note="Team doc: inclusion depends on the function of the waterbody.",
     ),
     **{
@@ -248,7 +243,6 @@ DEFAULT_RULES: RuleTable = {
             Scope.SCOPE_1,
             SCOPE_1_OR_3,
             scope3_category=3,
-            pending_review=True,
             note="LSR v1.1: hydropower reservoir emissions are Scope 3 category 3 for electricity purchasers.",
         )
         for activity in (ActivityTypes.FLOODED_LAND_CH4, ActivityTypes.FLOODED_LAND_CO2)
@@ -261,18 +255,13 @@ DEFAULT_RULES: RuleTable = {
     (ActivityTypes.REFRIGERANT, None): ScopeRule(
         Scope.SCOPE_1,
         SCOPE_1_OR_3,
-        pending_review=True,
-        note="Should refrigerant leakage follow vessel ownership like fuel?",
+        note="Follows vessel ownership like fuel: owned vessels are Scope 1, leased or contracted ones Scope 3.",
     ),
     (ActivityTypes.ICE, None): ScopeRule(
-        Scope.SCOPE_1,
-        (Scope.SCOPE_1, Scope.SCOPE_2, Scope.SCOPE_3),
+        Scope.SCOPE_2,
+        SCOPE_2_OR_3,
         scope3_category=1,
-        pending_review=True,
-        note=(
-            "Team doc: Scope 1 CO2. Stored as gas Other and labelled electricity CO2-eq, so ice made with grid "
-            "power would be Scope 2 and purchased ice Scope 3 category 1."
-        ),
+        note="Ice is assumed to be made with electricity (Scope 2); ice from a third party is Scope 3 category 1.",
     ),
     (ActivityTypes.CO2_FIELD, None): DIRECT_ON_SITE,
     (ActivityTypes.N20_FIELD, None): DIRECT_ON_SITE,
@@ -280,15 +269,11 @@ DEFAULT_RULES: RuleTable = {
         Scope.SCOPE_3,
         ONLY_SCOPE_3,
         scope3_category=1,
-        pending_review=True,
-        note=(
-            "Inferred as manufacturing of purchased inputs; confirm, and check double counting with the "
-            "value-chain modules."
-        ),
+        note="Manufacturing of purchased inputs.",
     ),
     (ActivityTypes.FUEL, None): FUEL_RULE,
     (ActivityTypes.ELECTRICITY, None): ELECTRICITY_RULE,
-    (ActivityTypes.IRRIGATION_OPERATIONAL, None): FUEL_RULE,
+    (ActivityTypes.IRRIGATION_OPERATIONAL, None): IRRIGATION_NON_CO2_RULE,
     (ActivityTypes.NEW_IRRIGATION, None): ScopeRule(
         Scope.SCOPE_3,
         ONLY_SCOPE_3,
@@ -316,20 +301,24 @@ DEFAULT_RULES: RuleTable = {
 }
 
 
-def _fuel_with_scope3_category(category: int, when_scope_3: str) -> RuleTable:
-    """FUEL rule for a value-chain entry whose outsourced energy use has a known Scope 3 category."""
+def _energy_with_scope3_category(category: int, when_scope_3: str) -> RuleTable:
+    """FUEL and ELECTRICITY rules of a value-chain entry whose outsourced energy use has a known Scope 3 category."""
     return {
-        (ActivityTypes.FUEL, None): replace(
-            FUEL_RULE, scope3_category=category, note=f"{FUEL_RULE.note} {when_scope_3}"
-        ),
+        (activity, None): replace(rule, scope3_category=category, note=f"{rule.note} {when_scope_3}")
+        for activity, rule in ((ActivityTypes.FUEL, FUEL_RULE), (ActivityTypes.ELECTRICITY, ELECTRICITY_RULE))
     }
 
 
 CLASS_OVERRIDES: dict[str, RuleTable] = {
-    "TransportEntry": _fuel_with_scope3_category(4, "Third-party transport is Scope 3 category 4."),
-    "StorageEntry": _fuel_with_scope3_category(4, "Third-party warehousing is Scope 3 category 4."),
-    "ProcessingEntry": _fuel_with_scope3_category(1, "Outsourced processing is Scope 3 category 1."),
-    "PackagingEntry": _fuel_with_scope3_category(1, "Outsourced packaging is Scope 3 category 1."),
+    "Aquaculture": {
+        (ActivityTypes.ELECTRICITY, None): ScopeRule(
+            Scope.SCOPE_2, (Scope.SCOPE_2,), note="Always purchased electricity."
+        ),
+    },
+    "TransportEntry": _energy_with_scope3_category(4, "Third-party transport is Scope 3 category 4."),
+    "StorageEntry": _energy_with_scope3_category(4, "Third-party warehousing is Scope 3 category 4."),
+    "ProcessingEntry": _energy_with_scope3_category(1, "Outsourced processing is Scope 3 category 1."),
+    "PackagingEntry": _energy_with_scope3_category(1, "Outsourced packaging is Scope 3 category 1."),
 }
 
 
@@ -351,10 +340,9 @@ def _fuel_name(source: object, scenario: ScenarioTypes) -> str | None:
     return getattr(getattr(source, f"fuel_type_{scenario.value}", None), "name_en", None)
 
 
-def _burns_biomass(source: object, scenario: ScenarioTypes) -> bool:
-    """True when the scenario's fuel, or the start fuel its series ramps from, is a biomass fuel."""
-    names = (_fuel_name(source, scenario), _fuel_name(source, ScenarioTypes.START))
-    return any(name and name.casefold() in BIOGENIC_CO2_FUEL_NAMES for name in names)
+def pumps_with_electricity(source: object, scenario: ScenarioTypes) -> bool:
+    """True when the irrigation pump of the scenario is electric."""
+    return _fuel_name(source, scenario) in IRRIGATION_ELECTRIC_FUEL_NAMES
 
 
 def _irrigation_operational_co2(source: object, scenario: ScenarioTypes) -> ScopeRule:
@@ -365,15 +353,14 @@ def _irrigation_operational_co2(source: object, scenario: ScenarioTypes) -> Scop
     """
     # ponytail: one scope per scenario series although the series ramps from the start fuel to this scenario's,
     # split the series by fuel share if mixed electric/fuel irrigation totals need to be exact.
-    fuel_name = _fuel_name(source, scenario)
-    if not fuel_name:
+    if not _fuel_name(source, scenario):
         return _unassigned(
             source,
             ActivityTypes.IRRIGATION_OPERATIONAL,
             GasTypes.CO2,
             note=f"No fuel type for scenario {scenario.value}, so the pump cannot be classified as electric or fuel.",
         )
-    if fuel_name in IRRIGATION_ELECTRIC_FUEL_NAMES:
+    if pumps_with_electricity(source, scenario):
         return IRRIGATION_ELECTRIC_CO2_RULE
     return IRRIGATION_FUEL_CO2_RULE
 
@@ -385,7 +372,7 @@ def scope_rule_for(
 
     Args:
         source: The module or submodule entry instance that emits the flux. Its class name selects overrides;
-            its attributes are read where the scope depends on input (irrigation and biomass fuel types).
+            its attributes are read where the scope depends on input (irrigation fuel types).
         activity: An `ActivityTypes` member, or its `.value` as stored in the result cache.
         gas: A `GasTypes` member, or its `.name` as stored in the result cache.
         scenario: A `ScenarioTypes` member or its value ("start", "w", "wo").
@@ -415,14 +402,8 @@ def scope_rule_for(
         (DEFAULT_RULES, (activity, None)),
     ):
         if key in rules:
-            rule = rules[key]
-            break
-    else:
-        return _unassigned(source, activity, gas)
-
-    if activity is ActivityTypes.FUEL and gas is GasTypes.CO2 and _burns_biomass(source, scenario):
-        return replace(rule, pending_review=True, note=f"{rule.note} {BIOGENIC_CO2_NOTE}")
-    return rule
+            return rules[key]
+    return _unassigned(source, activity, gas)
 
 
 def _unassigned(source: object, activity: object, gas: object, note: str = "") -> ScopeRule:
