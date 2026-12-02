@@ -12,7 +12,6 @@ import api.models as models
 import ipcc.models as ipcc_models
 from api.defaults import DefaultsFactory
 from api.services.forest_stock_difference import STOCK_DIFFERENCE_LUC_ERROR, calculate_stock_difference, stock_difference_defaults
-from api.utilities import NON_MANGROVE_FACTOR
 from api.views import ProjectViewSet
 
 from . import base_module
@@ -134,14 +133,14 @@ class StockDifferenceDefaultsTestCase(base_module.BaseModuleTestCase):
     def test_ipcc_stocks_come_from_reference_tables(self):
         values = stock_difference_defaults(self.module)
 
-        agb_dm = (self.agb_ref.agb_min + self.agb_ref.agb_max) / 2
-        agb = agb_dm * NON_MANGROVE_FACTOR
+        # Table values are already tC/ha (same number as the gain-loss Tier 2 max AGB): no 0.47 carbon fraction.
+        agb = (self.agb_ref.agb_min + self.agb_ref.agb_max) / 2
         self.assertAlmostEqual(values["stock_agb_start_default"], agb)
         self.assertEqual(values["stock_agb_w_default"], values["stock_agb_start_default"])
         self.assertEqual(values["stock_agb_wo_default"], values["stock_agb_start_default"])
 
         rshoot = ipcc_models.ForestManagementRootToShoot.objects.get_max_below_threshold(
-            climate=self.project.climate, forest_type=self.module.forest_type, region=self.project.country.region, land_use_type=self.module.land_use_type_start, threshold=agb_dm
+            climate=self.project.climate, forest_type=self.module.forest_type, region=self.project.country.region, land_use_type=self.module.land_use_type_start, threshold=agb
         )
         if rshoot is None:
             self.assertIsNone(values["stock_bgb_start_default"])
@@ -199,7 +198,7 @@ class StockDifferenceDefaultsTestCase(base_module.BaseModuleTestCase):
         ipcc_models.ForestManagementAGBGrowth.objects.all().delete()
 
         values = self.defaults()
-        self.assertAlmostEqual(values["stock_agb_start_default"], (self.agb_ref.agb_min + self.agb_ref.agb_max) / 2 * NON_MANGROVE_FACTOR)
+        self.assertAlmostEqual(values["stock_agb_start_default"], (self.agb_ref.agb_min + self.agb_ref.agb_max) / 2)
 
     def test_gain_loss_defaults_keep_their_fields_and_add_stocks(self):
         values = self.defaults()
