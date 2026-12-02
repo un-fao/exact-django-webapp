@@ -279,9 +279,16 @@ class BaseActivityReport:
                 log.warning(f"No report class for {module.module_type.name}, skipping")
                 continue
 
-            report = report_cls(module, self)
-            frozen = self.project_report.frozen
-            result = frozen.module_result(module) if frozen else report.compute_with_scenarios()
+            try:
+                report = report_cls(module, self)
+                frozen = self.project_report.frozen
+                result = frozen.module_result(module) if frozen else report.compute_with_scenarios()
+            except Exception as e:
+                # Name the module in the failure (e.g. the async report email) without changing the
+                # exception type, which callers map to 400 vs 500.
+                if module.module_type.name not in str(e):
+                    e.add_note(f"Module: {module.module_type.name} (activity: {self.activity.name})")
+                raise
             module_results.append(result)
             module_reports.append(report)
 
