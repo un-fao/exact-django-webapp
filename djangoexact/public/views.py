@@ -2,6 +2,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework import viewsets
 import api.models as api_models
 import api.serializers as api_serializers
+import api.views as api_views
 import public.serializers as public_serializers
 import logging as log
 from drf_yasg.utils import swagger_auto_schema
@@ -14,7 +15,7 @@ import api.concurrency as concurrency
 from api import security
 import api.utilities as utils
 from rest_framework.decorators import action
-import api.calculators as calculators
+from api.services import finalization
 import api.defaults as api_defaults
 import types
 import api.labels as labels
@@ -28,17 +29,6 @@ import numpy as np
 import ipcc.models as ipcc_models
 import matplotlib.pyplot as plt
 from django.shortcuts import render
-
-
-def get_modules(activity: api_models.Activity, serialized=True) -> list:
-    modules = activity.modules
-    module_serializers_list = []
-
-    for module in modules:
-        module_dict = public_serializers.get_public_module_serializer(module.__class__)(module).data
-        module_serializers_list.append(module_dict)
-
-    return module_serializers_list if serialized else modules
 
 
 class DefaultPagination(PageNumberPagination):
@@ -118,6 +108,12 @@ class PublicProjectViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         return Response(data=response, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"])
+    @swagger_auto_schema(manual_parameters=[api_views._INDICATORS_LANG_PARAM], responses={404: "Project not found"})
+    def indicators(self, request, pk=None):
+        project: api_models.Project = get_object_or_404(self.queryset, pk=pk)
+        return api_views.indicators_response(request, project)
 
     @action(detail=True, methods=["post"])
     @swagger_auto_schema(
@@ -302,7 +298,7 @@ class PublicActivityViewSet(viewsets.ReadOnlyModelViewSet):
 
         activity = get_object_or_404(self.queryset, pk=pk)
 
-        modules = get_modules(activity, serialized=True)
+        modules = public_serializers.PublicModuleSummarySerializer(activity.modules, many=True).data
 
         paginator = DefaultPagination()
         page = paginator.paginate_queryset(modules, request)
@@ -443,36 +439,13 @@ def generic_public_module_viewset(model: api_models.Module):
 
             try:
                 aggregate_by = api_serializers.BreakdownTypes(request.query_params.get("aggregate", api_serializers.BreakdownTypes.TOTAL))
-                module_results = module.get_cached_results(by=aggregate_by)
                 use_cached_results = request.query_params.get("cached", "true") == "true"
-
-                if module_results is None or not use_cached_results:
-                    log.debug(f"Cache is invalid. Calculating results for module {module.id}")
-                    total, by_activity, by_gas, by_activity_gas, inventory = calculators.CalculatorFactory().calculate_result(module)
-
-                    results_total = api_serializers.DynamicResultFactory.create(activity, total, aggregate_by=api_serializers.BreakdownTypes.TOTAL).data
-                    results_by_activity = api_serializers.DynamicResultFactory.create(activity, by_activity, aggregate_by=api_serializers.BreakdownTypes.ACTIVITY).data
-                    results_by_gas = api_serializers.DynamicResultFactory.create(activity, by_gas, aggregate_by=api_serializers.BreakdownTypes.GAS).data
-                    results_by_activity_gas = api_serializers.DynamicResultFactory.create(activity, by_activity_gas, aggregate_by=api_serializers.BreakdownTypes.ACTIVITY_GAS).data
-
-                    results_total["inventory"] = inventory.breakdown(by=api_serializers.BreakdownTypes.TOTAL)
-                    results_by_activity["inventory"] = inventory.breakdown(by=api_serializers.BreakdownTypes.ACTIVITY)
-                    results_by_gas["inventory"] = inventory.breakdown(by=api_serializers.BreakdownTypes.GAS)
-                    results_by_activity_gas["inventory"] = inventory.breakdown(by=api_serializers.BreakdownTypes.ACTIVITY_GAS)
-
-                    module_results = (
-                        results_total
-                        if aggregate_by == api_serializers.BreakdownTypes.TOTAL
-                        else results_by_activity
-                        if aggregate_by == api_serializers.BreakdownTypes.ACTIVITY
-                        else results_by_gas
-                        if aggregate_by == api_serializers.BreakdownTypes.GAS
-                        else results_by_activity_gas
-                    )
-                    module.cache_results(results_total, results_by_activity, results_by_gas, results_by_activity_gas)
+                module_results, frozen = finalization.module_results(module, aggregate_by, use_cache=use_cached_results)
 
                 serializer = api_serializers.DynamicResultSerializer(module_results, aggregate_by=aggregate_by)
                 serialized_data = serializer.data
+                if frozen is not None:
+                    serialized_data["frozen"] = frozen.provenance()
 
                 return Response(serialized_data)
 
@@ -489,10 +462,6 @@ def generic_public_module_viewset(model: api_models.Module):
             """
 
             module: api_models.Module | api_models.Submodule = get_object_or_404(self.queryset, pk=pk)
-
-            serializer = public_serializers.get_public_module_serializer(model)(data={}, instance=module, partial=True, context={"request": request})
-            serializer.is_valid(raise_exception=True)
-            serializer.save()
 
             try:
                 defaults: types.SimpleNamespace = api_defaults.DefaultsFactory.get_defaults(module, calculate=True)

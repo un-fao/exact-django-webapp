@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import logging as log
 from datetime import datetime
-from itertools import zip_longest
+from itertools import accumulate, zip_longest
 
-import numpy as np
 import openpyxl as pxl
 from openpyxl.styles import PatternFill
 from openpyxl.utils import get_column_letter
@@ -26,16 +25,13 @@ from .constants import (
     META_COL_TIER2,
     META_COL_WITH,
     META_COL_WITHOUT,
-    ROW_BIOMASS_CO2,
-    ROW_CH4,
     ROW_CUMULATIVE_BALANCE,
     ROW_CUMULATIVE_HECTARES,
     ROW_CUMULATIVE_HEADS,
     ROW_CUMULATIVE_CATCH,
-    ROW_N2O,
-    ROW_OTHER_CO2,
-    ROW_OTHER_GHGS,
-    ROW_SOIL_CO2,
+    ROW_FIRST_CATEGORY,
+    ROW_HEADER_YEARS,
+    ROW_NDC_FIRST,
     ROW_YEARLY_BALANCE,
     ROW_YEARLY_FLUX_W,
     ROW_YEARLY_FLUX_WO,
@@ -48,15 +44,20 @@ from .constants import (
     SPC_ROW_WO,
     SPC_ROW_WO_HIGH,
     SPC_ROW_WO_LOW,
+    SUMMARY_CATEGORY_ROWS,
     SPC_ROW_YEAR,
     WS_ADDITIONAL_INDICATORS,
+    WS_INDICATORS,
     WS_INVENTORY,
     WS_METADATA,
     WS_RESULTS,
+    WS_RESULTS_WITH,
+    WS_RESULTS_WITHOUT,
     WS_SHADOW_PRICE,
 )
-from .data_types import ActivityResult, ModuleResult, ProjectResult
-from .excel_manager import ExcelFileManager
+from .data_types import ActivityResult, ModuleResult, ProjectResult, ResultRow
+from .excel_manager import ExcelFileManager, write_formula_cell, write_literal_cell
+from .scopes_sheet import write_scope_sheets
 
 _ORANGE = PatternFill(start_color="fce4d6", end_color="fce4d6", fill_type="solid")
 _BLUE = PatternFill(start_color="d9e1f2", end_color="d9e1f2", fill_type="solid")
@@ -82,14 +83,28 @@ class ExcelRenderer:
         # Open the workbook once, write everything, then serialize once at the end.
         wb = self._manager.get_workbook()
 
-        self._write_skeleton(wb)
+        try:
+            self._write_skeleton(wb)
+            self._write_conditionality_summary(wb)
 
-        for activity_result in self.result.activity_results:
-            self._write_activity(wb, activity_result)
+            for activity_result in self.result.activity_results:
+                try:
+                    self._write_activity(wb, activity_result)
+                except Exception as e:
+                    e.add_note(f"Activity: {activity_result.title}")
+                    raise
 
-        self._write_results_summary(wb)
-        self._write_shadow_price(wb)
-        self._write_inventory(wb)
+            self._write_results_sheet(wb[WS_RESULTS], "", "balance")
+            self._write_results_sheet(wb[WS_RESULTS_WITH], "_w", "flux")
+            self._write_results_sheet(wb[WS_RESULTS_WITHOUT], "_wo", "flux")
+            self._write_results_summary(wb)
+            self._write_shadow_price(wb)
+            self._write_inventory(wb)
+            self._write_indicators(wb)
+            write_scope_sheets(wb, self.result)
+        except Exception as e:
+            e.add_note("While writing the Excel file (all calculations succeeded)")
+            raise
 
         return self._manager.finalize()
 
@@ -105,24 +120,13 @@ class ExcelRenderer:
         ws_ai = wb[WS_ADDITIONAL_INDICATORS]
         ws_inv = wb[WS_INVENTORY]
 
-        # Results headers
-        ws_res.cell(row=1, column=1, value="Activity and GHGs / Years")
-        ws_res.cell(row=2, column=1, value="Cumulative balance in Tco2-eq")
-        ws_res.cell(row=3, column=1, value="Yearly balance in Tco2-eq")
-        ws_res.cell(row=4, column=1, value="CO2 in biomass")
-        ws_res.cell(row=5, column=1, value="CO2 in soils")
-        ws_res.cell(row=6, column=1, value="Other CO2")
-        ws_res.cell(row=7, column=1, value="CH4")
-        ws_res.cell(row=8, column=1, value="N20")
-        ws_res.cell(row=9, column=1, value="Other GHGs")
-        ws_res.cell(row=10, column=1, value="Cumulative Hectares Impacted").fill = _ORANGE
-        ws_res.cell(row=11, column=1, value="Cumulative Heads Impacted").fill = _ORANGE
-        ws_res.cell(row=12, column=1, value="Cumulative Catch Impacted").fill = _ORANGE
+        # Balance-only Results rows; the header and category rows are written by _write_results_sheet.
+        # They must exist before the activity blocks, which start at max_row + 1.
+        ws_res.cell(row=ROW_CUMULATIVE_HECTARES, column=1, value="Cumulative Hectares Impacted").fill = _ORANGE
+        ws_res.cell(row=ROW_CUMULATIVE_HEADS, column=1, value="Cumulative Heads Impacted").fill = _ORANGE
+        ws_res.cell(row=ROW_CUMULATIVE_CATCH, column=1, value="Cumulative Catch Impacted").fill = _ORANGE
         ws_res.cell(row=ROW_YEARLY_FLUX_WO, column=1, value="Yearly flux - without (tCO2-eq)")
         ws_res.cell(row=ROW_YEARLY_FLUX_W, column=1, value="Yearly flux - with (tCO2-eq)")
-
-        for i, year in enumerate(range(r.start_year, r.last_year)):
-            ws_res.cell(row=1, column=i + DATA_COL_START, value=year)
 
         # Metadata headers
         ws_meta.cell(row=1, column=1, value="Report download date")
@@ -144,22 +148,20 @@ class ExcelRenderer:
         ws_meta.cell(row=15, column=1, value="Fossil CH4")
 
         ws_meta.cell(row=1, column=2, value=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-        ws_meta.cell(row=2, column=2, value=str(proj.name))
-        ws_meta.cell(row=3, column=2, value=proj.status.name if proj.status else "N/A")
-        ws_meta.cell(row=4, column=2, value=proj.country.name)
-        ws_meta.cell(row=5, column=2, value=proj.climate.name)
-        ws_meta.cell(row=6, column=2, value=proj.moisture.name)
-        ws_meta.cell(row=7, column=2, value=proj.soil_type.name)
+        write_literal_cell(ws_meta, 2, 2, str(proj.name))
+        write_literal_cell(ws_meta, 3, 2, proj.status.name if proj.status else "N/A")
+        write_literal_cell(ws_meta, 4, 2, proj.country.name)
+        write_literal_cell(ws_meta, 5, 2, proj.climate.name)
+        write_literal_cell(ws_meta, 6, 2, proj.moisture.name)
+        write_literal_cell(ws_meta, 7, 2, proj.soil_type.name)
         ws_meta.cell(row=8, column=2, value=proj.implementation_years)
         ws_meta.cell(row=9, column=2, value=proj.capitalization_years)
         ws_meta.cell(row=10, column=2, value=r.duration)
-        ws_meta.cell(row=11, column=2, value=proj.gwp.name)
+        write_literal_cell(ws_meta, 11, 2, proj.gwp.name)
         ws_meta.cell(row=12, column=2, value=proj.gwp.co2)
         ws_meta.cell(row=13, column=2, value=proj.gwp.ch4)
         ws_meta.cell(row=14, column=2, value=proj.gwp.n2o)
         ws_meta.cell(row=15, column=2, value=proj.gwp.ch4_fossil)
-        ws_meta.cell(row=16, column=1, value="")
-        ws_meta.cell(row=17, column=1, value="")
         ws_meta.cell(row=18, column=2, value="START")
         ws_meta.cell(row=18, column=3, value="WITH")
         ws_meta.cell(row=18, column=4, value="WITHOUT")
@@ -175,31 +177,53 @@ class ExcelRenderer:
         ):
             ws_inv.cell(row=1, column=col, value=header).fill = _ORANGE
 
+    def _write_conditionality_summary(self, wb: pxl.Workbook) -> None:
+        """Balance split by NDC conditionality."""
+        activities = self.result.activity_results
+        if not any(ar.conditionality for ar in activities):
+            return
+
+        dur = self.result.duration
+        groups = [("unconditional", "Unconditional"), ("conditional", "Conditional"), (None, "Not specified")]
+        yearly = {key: [0.0] * dur for key, _ in groups}
+        for ar in activities:
+            key = ar.conditionality or None
+            yearly[key] = list(map(sum, zip_longest(yearly[key], ar.total_emissions[:dur], fillvalue=0)))
+
+        ws_res = wb[WS_RESULTS]
+        row = ROW_NDC_FIRST
+        for kind in ("Cumulative", "Yearly"):
+            for key, label in groups:
+                values = list(accumulate(yearly[key])) if kind == "Cumulative" else yearly[key]
+                ws_res.cell(row=row, column=1, value=f"{label} - {kind.lower()} balance in Tco2-eq").fill = _ORANGE
+                for i, v in enumerate(values):
+                    ws_res.cell(row=row, column=i + DATA_COL_START, value=float(v))
+                row += 1
+
     # -------------------------------------------------------------------------
     # Activity writing
     # -------------------------------------------------------------------------
 
     def _write_activity(self, wb: pxl.Workbook, ar: ActivityResult) -> None:
-        ws_res = wb[WS_RESULTS]
         ws_meta = wb[WS_METADATA]
         ws_ai = wb[WS_ADDITIONAL_INDICATORS]
         dur = self.result.duration
 
-        # Results: activity title row (values filled after modules)
-        activity_row = ws_res.max_row + 1
-        ws_res.cell(row=activity_row, column=1, value=str(ar.title)).fill = _ORANGE
-
         # Metadata: activity title + T2 overrides
         meta_row = ws_meta.max_row + 1
-        ws_meta.cell(row=meta_row, column=1, value=str(ar.title)).fill = _BLUE
+        write_literal_cell(ws_meta, meta_row, 1, str(ar.title)).fill = _BLUE
+        if ar.conditionality:
+            meta_row += 1
+            ws_meta.cell(row=meta_row, column=META_COL_LABEL, value="NDC conditionality")
+            write_literal_cell(ws_meta, meta_row, META_COL_START, ar.conditionality.capitalize())
         for t2 in ar.t2_overrides:
             meta_row += 1
-            ws_meta.cell(row=meta_row, column=META_COL_LABEL, value=t2.label)
-            ws_meta.cell(row=meta_row, column=META_COL_TIER2, value=t2.value)
+            write_literal_cell(ws_meta, meta_row, META_COL_LABEL, t2.label)
+            write_literal_cell(ws_meta, meta_row, META_COL_TIER2, t2.value)
 
         # Additional Indicators: activity structure
         ai_base = ws_ai.max_row + 1
-        ws_ai.cell(row=ai_base, column=1, value=str(ar.title)).fill = _ORANGE
+        write_literal_cell(ws_ai, ai_base, 1, str(ar.title)).fill = _ORANGE
         ws_ai.cell(row=ai_base + 1, column=1, value="Land Uses Targeted (ha)").fill = _BLUE
         ws_ai.cell(row=ai_base + 2, column=1, value="With project").fill = _BEIGE
         ws_ai.cell(row=ai_base + 3, column=1, value="Without project").fill = _BEIGE
@@ -211,7 +235,6 @@ class ExcelRenderer:
 
         # Write modules
         for mr in ar.module_results:
-            self._write_module_results(ws_res, mr, dur)
             self._write_module_metadata(ws_meta, mr)
 
             # Additional Indicators: replicate original insert_rows logic.
@@ -219,7 +242,7 @@ class ExcelRenderer:
             # Each insert shifts "Without project" and all existing wo data down by 1.
             for label, values in mr.additional_indicator_rows_w:
                 ws_ai.insert_rows(with_row + 1)
-                ws_ai.cell(with_row + 1, 1, label)
+                write_literal_cell(ws_ai, with_row + 1, 1, label)
                 for i, v in enumerate(values[:dur]):
                     ws_ai.cell(with_row + 1, i + DATA_COL_START, v)
                 wo_row += 1  # "Without project" shifted down
@@ -228,31 +251,68 @@ class ExcelRenderer:
             # wo_row stays fixed – wo data accumulates below it in reverse module order.
             for label, values in mr.additional_indicator_rows_wo:
                 ws_ai.insert_rows(wo_row + 1)
-                ws_ai.cell(wo_row + 1, 1, label)
+                write_literal_cell(ws_ai, wo_row + 1, 1, label)
                 for i, v in enumerate(values[:dur]):
                     ws_ai.cell(wo_row + 1, i + DATA_COL_START, v)
                 # wo_row does NOT change: next insert also goes right after "Without project"
 
-        # Results: write total_emissions values on the activity title row
-        for i in range(dur):
-            v = ar.total_emissions[i] if i < len(ar.total_emissions) else 0
-            ws_res.cell(row=activity_row, column=i + DATA_COL_START, value=v).fill = _BEIGE
+    def _write_results_sheet(
+        self, ws: pxl.worksheet.worksheet.Worksheet, suffix: str, total_label: str
+    ) -> None:
+        """Write the header and category rows and the activity/module blocks of a Results-shaped sheet.
+
+        ``suffix`` selects the data: "" is the balance, "_w" / "_wo" are the
+        absolute fluxes of the with / without scenario. One writer for all three
+        keeps their layouts identical.
+        """
+        r = self.result
+        agg = r.aggregated
+        dur = r.duration
+
+        category_rows = [
+            (ROW_FIRST_CATEGORY + offset, label, getattr(agg, attr + suffix))
+            for offset, (label, attr) in enumerate(SUMMARY_CATEGORY_ROWS)
+        ]
+        yearly = list(map(sum, zip_longest(*(vals for _, _, vals in category_rows), fillvalue=0)))
+        cumulative = list(accumulate(yearly))
+
+        ws.cell(row=ROW_HEADER_YEARS, column=1, value="Activity and GHGs / Years")
+        ws.cell(row=ROW_CUMULATIVE_BALANCE, column=1, value=f"Cumulative {total_label} in Tco2-eq")
+        ws.cell(row=ROW_YEARLY_BALANCE, column=1, value=f"Yearly {total_label} in Tco2-eq")
+        for row, label, _ in category_rows:
+            ws.cell(row=row, column=1, value=label)
+
+        for i, year in enumerate(range(r.start_year, r.last_year)):
+            col = i + DATA_COL_START
+            ws.cell(row=ROW_HEADER_YEARS, column=col, value=year)
+            ws.cell(row=ROW_CUMULATIVE_BALANCE, column=col, value=cumulative[i])
+            ws.cell(row=ROW_YEARLY_BALANCE, column=col, value=yearly[i])
+            for row, _, vals in category_rows:
+                ws.cell(row=row, column=col, value=vals[i])
+
+        for ar in r.activity_results:
+            activity_row = ws.max_row + 1
+            write_literal_cell(ws, activity_row, 1, str(ar.title)).fill = _ORANGE
+            for mr in ar.module_results:
+                self._write_module_results(ws, mr.title, getattr(mr, "result_rows" + suffix), dur)
+            totals = getattr(ar, "total_emissions" + suffix)
+            for i in range(dur):
+                v = totals[i] if i < len(totals) else 0
+                ws.cell(row=activity_row, column=i + DATA_COL_START, value=v).fill = _BEIGE
 
     def _write_module_results(
-        self, ws_res: pxl.worksheet.worksheet.Worksheet, mr: ModuleResult, dur: int
+        self, ws: pxl.worksheet.worksheet.Worksheet, title: str, rows: list[ResultRow], dur: int
     ) -> None:
-        # Module title row
-        title_row = ws_res.max_row + 1
-        ws_res.cell(row=title_row, column=1, value=str(mr.title)).fill = _BLUE
+        title_row = ws.max_row + 1
+        write_literal_cell(ws, title_row, 1, str(title)).fill = _BLUE
 
-        # Result data rows
-        for rr in mr.result_rows:
+        for rr in rows:
             title_row += 1
-            ws_res.cell(row=title_row, column=1, value=rr.label)
+            write_literal_cell(ws, title_row, 1, rr.label)
             vals = rr.yearly_values
             for i in range(dur):
-                ws_res.cell(row=title_row, column=i + DATA_COL_START,
-                            value=vals[i] if i < len(vals) else 0)
+                ws.cell(row=title_row, column=i + DATA_COL_START,
+                        value=vals[i] if i < len(vals) else 0)
 
     def _write_module_metadata(
         self, ws_meta: pxl.worksheet.worksheet.Worksheet, mr: ModuleResult
@@ -260,44 +320,27 @@ class ExcelRenderer:
         section_base = ws_meta.max_row + 1
 
         if mr.metadata_section_title:
-            ws_meta.cell(
-                row=section_base, column=1, value=mr.metadata_section_title
-            ).fill = _BLUE
+            write_literal_cell(ws_meta, section_base, 1, mr.metadata_section_title).fill = _BLUE
 
         for mw in mr.metadata_writes:
             row = section_base + mw.row_offset
-            cell = ws_meta.cell(row=row, column=mw.col, value=mw.value)
+            cell = write_literal_cell(ws_meta, row, mw.col, mw.value)
             if mw.fill:
                 cell.fill = _FILL_MAP.get(mw.fill, _BEIGE)
 
     # -------------------------------------------------------------------------
-    # Project-level summary (Results rows 2–10)
+    # Balance-only summary (Results rows below the categories)
     # -------------------------------------------------------------------------
 
     def _write_results_summary(self, wb: pxl.Workbook) -> None:
         ws_res = wb[WS_RESULTS]
         agg = self.result.aggregated
 
-        yearly_balance = list(map(sum, zip_longest(
-            agg.biomass_co2, agg.soil_co2, agg.other_co2,
-            agg.ch4, agg.n2o, agg.other_ghgs,
-            fillvalue=0,
-        )))
-        cumulative_balance = list(np.cumsum(yearly_balance))
-
         chf = self.result.cumulative_hectares_yearly
         hhf = self.result.cumulative_heads_yearly
         ctf = self.result.cumulative_catch_yearly
         for i, _year in enumerate(range(self.result.start_year, self.result.last_year)):
             col = i + DATA_COL_START
-            ws_res.cell(row=ROW_CUMULATIVE_BALANCE, column=col, value=cumulative_balance[i])
-            ws_res.cell(row=ROW_YEARLY_BALANCE, column=col, value=yearly_balance[i])
-            ws_res.cell(row=ROW_BIOMASS_CO2, column=col, value=agg.biomass_co2[i])
-            ws_res.cell(row=ROW_SOIL_CO2, column=col, value=agg.soil_co2[i])
-            ws_res.cell(row=ROW_OTHER_CO2, column=col, value=agg.other_co2[i])
-            ws_res.cell(row=ROW_CH4, column=col, value=agg.ch4[i])
-            ws_res.cell(row=ROW_N2O, column=col, value=agg.n2o[i])
-            ws_res.cell(row=ROW_OTHER_GHGS, column=col, value=agg.other_ghgs[i])
             hv = chf[i] if i < len(chf) else 0
             ws_res.cell(row=ROW_CUMULATIVE_HECTARES, column=col, value=hv).fill = _BEIGE
             hh = hhf[i] if i < len(hhf) else 0
@@ -355,7 +398,8 @@ class ExcelRenderer:
             ).fill = _ORANGE
 
         ws.cell(row=npv_start + 1, column=1, value="Insert rate of discounting")
-        rate_cell = ws.cell(row=npv_start + 1, column=3, value=0.05)
+        rate = 0.05
+        rate_cell = ws.cell(row=npv_start + 1, column=3, value=rate)
         rate_cell.number_format = "0%"
         rate_ref = f"$C${npv_start + 1}"
 
@@ -396,41 +440,39 @@ class ExcelRenderer:
             SPC_ROW_WITH_HIGH: with_high_row,
         }
 
+        def number(row: int, col: int) -> float:
+            return ws.cell(row=row, column=col).value or 0  # a blank cell counts as 0 in an Excel formula
+
+        present_value_sums = dict.fromkeys(discounted_map.values(), 0.0)
         num_years = self.result.last_year - self.result.start_year
         for i in range(num_years):
             col = i + DATA_COL_START
             col_letter = get_column_letter(col)
-            ws.cell(row=npv_year_row, column=col, value=f"={col_letter}2")
+            year = number(SPC_ROW_YEAR, col)
+            write_formula_cell(ws, npv_year_row, col, f"={col_letter}2", year)
             for spc_row, npv_row in undiscounted_map.items():
-                ws.cell(
-                    row=npv_row, column=col,
-                    value=f"={col_letter}{spc_row}",
-                )
+                write_formula_cell(ws, npv_row, col, f"={col_letter}{spc_row}", number(spc_row, col))
             for spc_row, npv_row in discounted_map.items():
-                ws.cell(
-                    row=npv_row, column=col,
-                    value=f"=-{col_letter}{spc_row}/(1+{rate_ref})^({col_letter}$2-$B$2)",
+                present_value = -number(spc_row, col) / (1 + rate) ** (year - number(SPC_ROW_YEAR, DATA_COL_START))
+                present_value_sums[npv_row] += present_value
+                write_formula_cell(
+                    ws, npv_row, col,
+                    f"=-{col_letter}{spc_row}/(1+{rate_ref})^({col_letter}$2-$B$2)", present_value,
                 )
 
         # Summed present value rows (column B only)
         if num_years > 0:
             last_col_letter = get_column_letter(DATA_COL_START + num_years - 1)
-            ws.cell(
-                row=wo_sum_low_row, column=DATA_COL_START,
-                value=f"=SUM(B{wo_low_row}:{last_col_letter}{wo_low_row})",
-            )
-            ws.cell(
-                row=wo_sum_high_row, column=DATA_COL_START,
-                value=f"=SUM(B{wo_high_row}:{last_col_letter}{wo_high_row})",
-            )
-            ws.cell(
-                row=with_sum_low_row, column=DATA_COL_START,
-                value=f"=SUM(B{with_low_row}:{last_col_letter}{with_low_row})",
-            )
-            ws.cell(
-                row=with_sum_high_row, column=DATA_COL_START,
-                value=f"=SUM(B{with_high_row}:{last_col_letter}{with_high_row})",
-            )
+            for sum_row, npv_row in (
+                (wo_sum_low_row, wo_low_row),
+                (wo_sum_high_row, wo_high_row),
+                (with_sum_low_row, with_low_row),
+                (with_sum_high_row, with_high_row),
+            ):
+                write_formula_cell(
+                    ws, sum_row, DATA_COL_START,
+                    f"=SUM(B{npv_row}:{last_col_letter}{npv_row})", present_value_sums[npv_row],
+                )
 
         # Nominal SPC table
         ws.cell(
@@ -481,8 +523,61 @@ class ExcelRenderer:
             return
 
         for i, item in enumerate(items, start=2):
-            ws_inv.cell(row=i, column=INV_COL_ACTIVITY, value=item.activity_name)
-            ws_inv.cell(row=i, column=INV_COL_MODULE, value=item.module_name)
-            ws_inv.cell(row=i, column=INV_COL_IPCC_CATEGORY, value=item.ipcc_category)
-            ws_inv.cell(row=i, column=INV_COL_GAS_TYPE, value=item.gas_type)
+            write_literal_cell(ws_inv, i, INV_COL_ACTIVITY, item.activity_name)
+            write_literal_cell(ws_inv, i, INV_COL_MODULE, item.module_name)
+            write_literal_cell(ws_inv, i, INV_COL_IPCC_CATEGORY, item.ipcc_category)
+            write_literal_cell(ws_inv, i, INV_COL_GAS_TYPE, item.gas_type)
             ws_inv.cell(row=i, column=INV_COL_VALUE, value=item.value)
+
+    def _write_indicators(self, wb: pxl.Workbook) -> None:
+        data = self.result.indicators
+        if not data:
+            return
+        ws = wb.create_sheet(WS_INDICATORS)
+        headers = ["Indicator", "Unit", "With project", "Without project", "Value"]
+        row = 1
+        for group in data["groups"]:
+            write_literal_cell(ws, row, 1, str(group["label"])).fill = _BLUE
+            row += 1
+            if not group["available"]:
+                ws.cell(row=row, column=1, value="Not applicable to this project").fill = _BEIGE
+                row += 2
+                continue
+            for col, header in enumerate(headers, start=1):
+                ws.cell(row=row, column=col, value=header)
+            row += 1
+            series_rows = []
+            for item in group["indicators"]:
+                values = [str(item["label"]), item["unit"], item["with"], item["without"], item["value"]]
+                for col, value in enumerate(values, start=1):
+                    write_literal_cell(ws, row, col, value)
+                if item.get("series"):
+                    series_rows.append(item)
+                row += 1
+            for item in series_rows:
+                row += 1
+                series = item["series"]
+                write_literal_cell(ws, row, 1, f"{item['label']} ({item['unit']})").fill = _ORANGE
+                for i, year in enumerate(series["years"]):
+                    ws.cell(row=row, column=i + DATA_COL_START, value=year)
+                for label, key in (("With project", "with"), ("Without project", "without")):
+                    row += 1
+                    ws.cell(row=row, column=1, value=label)
+                    for i, value in enumerate(series[key]):
+                        ws.cell(row=row, column=i + DATA_COL_START, value=value)
+                row += 1
+            matrix = (group.get("data") or {}) if group["id"] == "land_use_change_matrix" else {}
+            for label, key in (("With project (ha), from row to column", "with"), ("Without project (ha), from row to column", "without")):
+                if key not in matrix:
+                    continue
+                row += 1
+                ws.cell(row=row, column=1, value=label).fill = _ORANGE
+                for j, category in enumerate(matrix["categories"]):
+                    write_literal_cell(ws, row, j + DATA_COL_START, str(category["label"]))
+                for i, category in enumerate(matrix["categories"]):
+                    row += 1
+                    write_literal_cell(ws, row, 1, str(category["label"]))
+                    for j, value in enumerate(matrix[key][i]):
+                        ws.cell(row=row, column=j + DATA_COL_START, value=value)
+                row += 1
+            row += 1

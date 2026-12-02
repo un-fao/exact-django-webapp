@@ -25,9 +25,11 @@ from .data_types import (
     InventoryItem,
     ModuleResult,
     ProjectResult,
+    ResultRow,
     ShadowPriceRow,
     T2Override,
 )
+from . import land_pools
 from .extractors import _add, extract_emissions
 
 
@@ -52,10 +54,17 @@ class BaseModuleReport:
     _from_cache: bool = field(default=False, repr=False)
     _cached_inventory: list = field(default_factory=list, repr=False)
     _cache_result: Any = field(default=None, repr=False)
+    # Key of the emission sets compute() is reading: "balance", "total_w" or "total_wo"
+    scenario: str = field(default="balance", repr=False)
+    _submodule_sets: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
+        from api.services.finalization import FrozenResultMissingError
         from .cache import load_emissions_from_cache
-        cache_result = load_emissions_from_cache(self.module)
+        try:
+            cache_result = load_emissions_from_cache(self.module)
+        except FrozenResultMissingError as e:
+            raise NotReadyError(str(e)) from e
         if cache_result is not None:
             self._init_from_cache(cache_result)
         else:
@@ -156,11 +165,63 @@ class BaseModuleReport:
             self.emissions_set, duration=self._project_duration
         )
 
+    def _unallocated_rows(self, rows: list[ResultRow]) -> list[ResultRow]:
+        """Whatever the module total holds beyond ``rows``, so the rows add up to the total."""
+        rest = self._balance_total()
+        for row in rows:
+            rest = [t - v for t, v in zip_longest(rest, row.yearly_values, fillvalue=0)]
+        if all(abs(v) < 1e-9 for v in rest):
+            return []
+        return [ResultRow("Other emissions (CO2-eq)", rest)]
+
     def compute(self) -> ModuleResult:
         """Return a ModuleResult with all computed data. Must be overridden."""
         raise NotImplementedError(
             f"{type(self).__name__} must implement compute()"
         )
+
+    def compute_with_scenarios(self) -> ModuleResult:
+        """compute(), plus result rows and totals for the with/without scenarios.
+
+        Modules build their Results rows from ``self.emissions_set``, or, when
+        the rows are split per submodule, from ``_submodule_set()``. Both follow
+        ``self.scenario``, so re-running compute() per scenario yields the same
+        rows, labels and gas split as the balance, as absolute fluxes.
+        compute() only reads emission sets; cache writes live in __post_init__.
+
+        ponytail: runs compute() three times per module; give each module a
+        row builder taking the source set if report time ever matters.
+        """
+        result = self.compute()
+        balance = self.emissions_set
+        try:
+            self.emissions_set, self.scenario = self.emissions_set_w, "total_w"
+            with_result = self.compute()
+            self.emissions_set, self.scenario = self.emissions_set_wo, "total_wo"
+            without_result = self.compute()
+        finally:
+            self.emissions_set, self.scenario = balance, "balance"
+        result.result_rows_w = with_result.result_rows
+        result.total_emissions_w = with_result.total_emissions
+        result.result_rows_wo = without_result.result_rows
+        result.total_emissions_wo = without_result.total_emissions
+        return result
+
+    def submodule_scenario_sets(self, submodule, calculator_class) -> dict:
+        """Emission sets of a submodule keyed "balance" / "total_w" / "total_wo", computed once per report.
+
+        Frozen for a finalized project (raises FrozenResultMissingError without a snapshot), calculated otherwise.
+        """
+        from .cache import submodule_emission_sets
+
+        key = (type(submodule), submodule.pk)
+        if key not in self._submodule_sets:
+            self._submodule_sets[key] = submodule_emission_sets(submodule, calculator_class)
+        return self._submodule_sets[key]
+
+    def _submodule_set(self, submodule, calculator_class) -> list:
+        """The current scenario's emission set of a submodule, computed once per report."""
+        return self.submodule_scenario_sets(submodule, calculator_class)[self.scenario]
 
     def _inventory_items_from_module(self, activity_title: str) -> list[InventoryItem]:
         """Build InventoryItem list — from cache or from live inventory object."""
@@ -198,6 +259,8 @@ class BaseActivityReport:
         module_results: list[ModuleResult] = []
         module_reports: list[BaseModuleReport] = []
         total_emissions = [0.0] * self.project_report.duration
+        total_emissions_w = [0.0] * self.project_report.duration
+        total_emissions_wo = [0.0] * self.project_report.duration
         total_hectares_yearly = [0.0] * self.project_report.duration
         total_heads_yearly = [0.0] * self.project_report.duration
         total_catch_yearly = [0.0] * self.project_report.duration
@@ -216,14 +279,24 @@ class BaseActivityReport:
                 log.warning(f"No report class for {module.module_type.name}, skipping")
                 continue
 
-            report = report_cls(module, self)
-            result = report.compute()
+            try:
+                report = report_cls(module, self)
+                frozen = self.project_report.frozen
+                result = frozen.module_result(module) if frozen else report.compute_with_scenarios()
+            except Exception as e:
+                # Name the module in the failure (e.g. the async report email) without changing the
+                # exception type, which callers map to 400 vs 500.
+                if module.module_type.name not in str(e):
+                    e.add_note(f"Module: {module.module_type.name} (activity: {self.activity.name})")
+                raise
             module_results.append(result)
             module_reports.append(report)
 
             total_emissions = list(map(sum, zip_longest(
                 total_emissions, result.total_emissions, fillvalue=0
             )))
+            total_emissions_w = _add(total_emissions_w, result.total_emissions_w)
+            total_emissions_wo = _add(total_emissions_wo, result.total_emissions_wo)
 
             is_land_module = isinstance(module, api_models.LandModule)
             if not (is_land_module and land_hectares_counted):
@@ -251,6 +324,25 @@ class BaseActivityReport:
                     total_catch_yearly, result.units_catch_w, fillvalue=0
                 )))
 
+        frozen = self.project_report.frozen
+        t2_overrides = frozen.t2_overrides(self.activity) if frozen else self._t2_overrides()
+
+        return ActivityResult(
+            title=self.activity.name,
+            module_results=module_results,
+            total_emissions=total_emissions,
+            total_hectares_yearly=total_hectares_yearly,
+            total_heads_yearly=total_heads_yearly,
+            total_catch_yearly=total_catch_yearly,
+            t2_overrides=t2_overrides,
+            total_emissions_w=total_emissions_w,
+            total_emissions_wo=total_emissions_wo,
+            conditionality=self.activity.conditionality,
+            _module_reports=module_reports,
+            _activity=self.activity,
+        )
+
+    def _t2_overrides(self) -> list[T2Override]:
         t2_overrides = []
         if self.activity.climate_t2:
             t2_overrides.append(T2Override("Climate", self.activity.climate_t2.name))
@@ -266,17 +358,7 @@ class BaseActivityReport:
             t2_overrides.append(T2Override("Last year of accounting", self.activity.last_year_of_accounting_t2))
         if self.activity.soc_t2:
             t2_overrides.append(T2Override("SOC", self.activity.soc_t2))
-
-        return ActivityResult(
-            title=self.activity.name,
-            module_results=module_results,
-            total_emissions=total_emissions,
-            total_hectares_yearly=total_hectares_yearly,
-            total_heads_yearly=total_heads_yearly,
-            total_catch_yearly=total_catch_yearly,
-            t2_overrides=t2_overrides,
-            _module_reports=module_reports,
-        )
+        return t2_overrides
 
 
 @dataclass
@@ -285,13 +367,20 @@ class BaseProjectReport:
 
     project: api_models.Project
     activities: Any = None  # QuerySet or list; None → use project.activities.all()
+    # None: frozen report data for finalized projects, live otherwise. False forces the live
+    # path, which is how the data is captured at finalization.
+    use_frozen: bool | None = None
 
     def __post_init__(self):
         from .cache import CacheWriteBatch
+        from .frozen import FrozenReport
 
         if self.activities is None:
             self.activities = self.project.activities.all()
         self.cache_batch = CacheWriteBatch()
+        if self.use_frozen is None:
+            self.use_frozen = bool(self.project.is_finalized)
+        self.frozen = FrozenReport(self.project) if self.use_frozen else None
 
     @property
     def duration(self) -> int:
@@ -322,6 +411,7 @@ class BaseProjectReport:
         cumulative_catch = self._build_cumulative_catch(activity_results)
         shadow_rows, nominal_spcs, extra_spcs = self._build_shadow_price_data(aggregated)
         inventory_items = self._build_inventory_items(activity_results)
+        indicators = self._build_indicators(activity_results)
 
         return ProjectResult(
             project=self.project,
@@ -337,7 +427,18 @@ class BaseProjectReport:
             nominal_shadow_prices=nominal_spcs,
             extra_shadow_prices=extra_spcs,
             inventory_items=inventory_items,
+            frozen_indicators=self.frozen.indicators() if self.frozen else None,
+            indicators=indicators,
         )
+
+    def _build_indicators(self, activity_results: list[ActivityResult]) -> dict | None:
+        from api.services import indicators
+
+        try:
+            return indicators.build(self.project, activity_results)
+        except Exception as e:
+            log.warning(f"Could not compute indicators for project {self.project.pk}: {e}")
+            return None
 
     def _build_aggregated(self, activity_results: list[ActivityResult]) -> EmissionsAggregator:
         return self._build_aggregated_from_module_emissions(activity_results)
@@ -358,61 +459,34 @@ class BaseProjectReport:
         # Emissions sets are stored on BaseModuleReport instances, not on ModuleResult.
         # ActivityResult._module_reports holds the report instances in the same order
         # as module_results, populated by BaseActivityReport.compute().
+        AT, GT = math_utils.ActivityTypes, math_utils.GasTypes
+        pools = (
+            ("agb_co2", land_pools.AGB),
+            ("bgb_co2", land_pools.BGB),
+            ("biomass_co2", land_pools.BIOMASS),
+            ("dom_co2", land_pools.DOM),
+        )
         for activity_result in activity_results:
             for report in activity_result._module_reports:
-                es = report.emissions_set
-                es_w = report.emissions_set_w
-                es_wo = report.emissions_set_wo
+                for suffix, source in (
+                    ("", report.emissions_set),
+                    ("_w", report.emissions_set_w),
+                    ("_wo", report.emissions_set_wo),
+                ):
+                    def add(name, values):
+                        setattr(agg, name + suffix, _add(getattr(agg, name + suffix), values))
 
-                def extr(source, activity_type=None, gas_type=None, excl_a=None, excl_g=None):
-                    return extract_emissions(
-                        source, activity_type, gas_type, excl_a, excl_g, duration=dur
-                    )
+                    def extr(activity_type=None, gas_type=None, excl_a=None):
+                        return extract_emissions(source, activity_type, gas_type, excl_a, duration=dur)
 
-                # Balance
-                agg.other_ghgs = _add(agg.other_ghgs, extr(es, gas_type=math_utils.GasTypes.OTHER))
-                agg.other_ghgs = _add(agg.other_ghgs, extr(es, gas_type=math_utils.GasTypes.DOC))
-                agg.other_ghgs = _add(agg.other_ghgs, extr(es, gas_type=math_utils.GasTypes.CO))
-                agg.n2o = _add(agg.n2o, extr(es, gas_type=math_utils.GasTypes.N2O))
-                agg.ch4 = _add(agg.ch4, extr(es, gas_type=math_utils.GasTypes.CH4))
-                agg.other_co2 = _add(agg.other_co2, extr(es, gas_type=math_utils.GasTypes.CO2,
-                    excl_a=[math_utils.ActivityTypes.BIOMASS, math_utils.ActivityTypes.SOIL_CO2_CHANGE]))
-                agg.soil_co2 = _add(agg.soil_co2, extr(es,
-                    activity_type=math_utils.ActivityTypes.SOIL_CO2_CHANGE,
-                    gas_type=math_utils.GasTypes.CO2))
-                agg.biomass_co2 = _add(agg.biomass_co2, extr(es,
-                    activity_type=math_utils.ActivityTypes.BIOMASS,
-                    gas_type=math_utils.GasTypes.CO2))
-
-                # With
-                agg.other_ghgs_w = _add(agg.other_ghgs_w, extr(es_w, gas_type=math_utils.GasTypes.OTHER))
-                agg.other_ghgs_w = _add(agg.other_ghgs_w, extr(es_w, gas_type=math_utils.GasTypes.DOC))
-                agg.other_ghgs_w = _add(agg.other_ghgs_w, extr(es_w, gas_type=math_utils.GasTypes.CO))
-                agg.n2o_w = _add(agg.n2o_w, extr(es_w, gas_type=math_utils.GasTypes.N2O))
-                agg.ch4_w = _add(agg.ch4_w, extr(es_w, gas_type=math_utils.GasTypes.CH4))
-                agg.other_co2_w = _add(agg.other_co2_w, extr(es_w, gas_type=math_utils.GasTypes.CO2,
-                    excl_a=[math_utils.ActivityTypes.BIOMASS, math_utils.ActivityTypes.SOIL_CO2_CHANGE]))
-                agg.soil_co2_w = _add(agg.soil_co2_w, extr(es_w,
-                    activity_type=math_utils.ActivityTypes.SOIL_CO2_CHANGE,
-                    gas_type=math_utils.GasTypes.CO2))
-                agg.biomass_co2_w = _add(agg.biomass_co2_w, extr(es_w,
-                    activity_type=math_utils.ActivityTypes.BIOMASS,
-                    gas_type=math_utils.GasTypes.CO2))
-
-                # Without
-                agg.other_ghgs_wo = _add(agg.other_ghgs_wo, extr(es_wo, gas_type=math_utils.GasTypes.OTHER))
-                agg.other_ghgs_wo = _add(agg.other_ghgs_wo, extr(es_wo, gas_type=math_utils.GasTypes.DOC))
-                agg.other_ghgs_wo = _add(agg.other_ghgs_wo, extr(es_wo, gas_type=math_utils.GasTypes.CO))
-                agg.n2o_wo = _add(agg.n2o_wo, extr(es_wo, gas_type=math_utils.GasTypes.N2O))
-                agg.ch4_wo = _add(agg.ch4_wo, extr(es_wo, gas_type=math_utils.GasTypes.CH4))
-                agg.other_co2_wo = _add(agg.other_co2_wo, extr(es_wo, gas_type=math_utils.GasTypes.CO2,
-                    excl_a=[math_utils.ActivityTypes.BIOMASS, math_utils.ActivityTypes.SOIL_CO2_CHANGE]))
-                agg.soil_co2_wo = _add(agg.soil_co2_wo, extr(es_wo,
-                    activity_type=math_utils.ActivityTypes.SOIL_CO2_CHANGE,
-                    gas_type=math_utils.GasTypes.CO2))
-                agg.biomass_co2_wo = _add(agg.biomass_co2_wo, extr(es_wo,
-                    activity_type=math_utils.ActivityTypes.BIOMASS,
-                    gas_type=math_utils.GasTypes.CO2))
+                    for gas in (GT.OTHER, GT.DOC, GT.CO):
+                        add("other_ghgs", extr(gas_type=gas))
+                    add("n2o", extr(gas_type=GT.N2O))
+                    add("ch4", extr(gas_type=GT.CH4))
+                    add("other_co2", extr(gas_type=GT.CO2, excl_a=[*land_pools.ALL, AT.SOIL_CO2_CHANGE]))
+                    add("soil_co2", extr(AT.SOIL_CO2_CHANGE, GT.CO2))
+                    for name, activities in pools:
+                        add(name, land_pools.co2(source, activities, dur))
 
         return agg
 
@@ -441,8 +515,12 @@ class BaseProjectReport:
         return cumulative
 
     def _build_shadow_price_data(self, aggregated: EmissionsAggregator):
-        shadow_prices_qs = ipcc_models.ShadowPriceOfCarbon.objects.all()
-        last_known = shadow_prices_qs.last()
+        shadow_prices = (
+            self.frozen.shadow_prices()
+            if self.frozen
+            else list(ipcc_models.ShadowPriceOfCarbon.objects.order_by("pk"))
+        )
+        last_known = shadow_prices[-1] if shadow_prices else None
 
         shadow_rows: list[ShadowPriceRow] = []
         extra_spcs = []
@@ -451,7 +529,7 @@ class BaseProjectReport:
         yearly_balance_wo = aggregated.yearly_balance_wo
 
         # Bulk-fetch all shadow prices once to avoid N+1 queries inside the loop
-        shadow_prices_by_year = {sp.year: sp for sp in shadow_prices_qs}
+        shadow_prices_by_year = {sp.year: sp for sp in shadow_prices}
 
         for i, year in enumerate(range(self.start_year, self.last_year)):
             sp = shadow_prices_by_year.get(year)
@@ -487,7 +565,7 @@ class BaseProjectReport:
                 sp_max_value=sp.max_value if sp else None,
             ))
 
-        return shadow_rows, list(shadow_prices_qs), extra_spcs
+        return shadow_rows, shadow_prices, extra_spcs
 
     def _build_inventory_items(self, activity_results: list[ActivityResult]) -> list[InventoryItem]:
         items = []

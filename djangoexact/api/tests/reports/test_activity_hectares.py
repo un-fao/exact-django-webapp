@@ -65,6 +65,8 @@ class _FakeReport:
     def compute(self):
         return self._module._result
 
+    compute_with_scenarios = compute
+
 
 def _activity(modules):
     activity = MagicMock(
@@ -89,7 +91,7 @@ class TestActivityHectaresNoDoubleCount(unittest.TestCase):
     DURATION = 3
 
     def _compute(self, modules):
-        project_report = MagicMock(duration=self.DURATION)
+        project_report = MagicMock(duration=self.DURATION, frozen=None)  # an open project: live report path
         activity = _activity(modules)
         report = BaseActivityReport(project_report=project_report, activity=activity)
         with patch("api.reports.registry.get_report_class", return_value=_FakeReport):
@@ -176,6 +178,29 @@ class TestActivityHectaresNoDoubleCount(unittest.TestCase):
         result = self._compute([land_w, land_wo, coastal])
 
         self.assertEqual(result.total_hectares_yearly, [10.0, 10.0, 10.0])
+
+
+class _BrokenReport(_FakeReport):
+    def compute_with_scenarios(self):
+        raise KeyError()
+
+
+class TestModuleFailureNamesModule(unittest.TestCase):
+    """A module failure must name the module and activity (shown in the async report email)."""
+
+    def _compute_broken(self, module_name="Livestock"):
+        module = _land_module(is_with=True, is_without=True, result=None)
+        module.module_type.name = module_name
+        report = BaseActivityReport(
+            project_report=MagicMock(duration=3, frozen=None), activity=_activity([module])
+        )
+        with patch("api.reports.registry.get_report_class", return_value=_BrokenReport):
+            with self.assertRaises(KeyError) as ctx:  # type unchanged: callers map it to 400/500
+                report.compute()
+        return ctx.exception
+
+    def test_note_names_module_and_activity(self):
+        self.assertEqual(self._compute_broken().__notes__, ["Module: Livestock (activity: Act)"])
 
 
 if __name__ == "__main__":
