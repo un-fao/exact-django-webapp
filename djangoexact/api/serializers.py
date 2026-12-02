@@ -1326,7 +1326,8 @@ class ActivityBuilderSerializer(serializers.Serializer):
 
             if organic_soil and create_organic_soil:
                 if luc:
-                    if organic_soil.land_use_change is not None and organic_soil.land_use_change.id != luc.id:
+                    # Also when None: this copy may be stale (handle_luc_module linked another one) and is saved below.
+                    if organic_soil.land_use_change_id != luc.id:
                         organic_soil.land_use_change = luc
                         organic_soil.save()
                     luc.organic_soil = organic_soil
