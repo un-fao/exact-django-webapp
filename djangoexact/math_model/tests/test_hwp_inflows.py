@@ -19,8 +19,9 @@ def line(module, activity):
     return [e.value for line in module.result.yearly_emissions_by_sector_by_gas if line.activity == activity for e in line.emissions]
 
 
-def perennial(agb_start, agb_end, bgb_end, woody_loss=True, growth=False):
+def perennial(agb_start, agb_end, bgb_end, woody_loss=True, growth=False, **extra):
     module = PerennialCropland(
+        **extra,
         hwp_woody_loss=woody_loss,
         **TIMING,
         **SOIL,

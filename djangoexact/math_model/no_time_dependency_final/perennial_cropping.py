@@ -97,8 +97,9 @@ class PerennialCropland(LandModule):
             try:
                 fire_periodicity = self.fire_periodicity_default if self.fire_periodicity_tier_2 is None else self.fire_periodicity_tier_2
                 ag_tc = self.agb_rate_default if self.agb_rate_tier_2 is None else self.agb_rate_tier_2
-                t_biomass = ag_tc * 0.5 / 0.47 if self.t_biomass_tier_2 is None else self.t_biomass_tier_2  # Default
-                self.residue_availability_tier_2_default = t_biomass
+                # The default never echoes the user's Tier 2 residue value; the computation below still uses it.
+                self.residue_availability_tier_2_default = ag_tc * 0.5 / 0.47
+                t_biomass = self.residue_availability_tier_2_default if self.t_biomass_tier_2 is None else self.t_biomass_tier_2
 
                 ################## COMPUTATION OF AMOUNT OF KG OF METHANE ###################
 
