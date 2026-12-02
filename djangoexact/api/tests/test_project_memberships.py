@@ -93,6 +93,24 @@ class InvitationLinkAcceptTestCase(MembershipTestBase):
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(self.memberships(self.member).exists())
 
+    def test_reinviting_renews_an_expired_pending_invitation(self):
+        invitation = self.invite(self.member, self.admin_group, token_expiry=timezone.now() - timedelta(days=1))
+        self.client.force_authenticate(self.owner)
+        with mock.patch("api.views.security.check_permission", return_value=None), \
+             mock.patch("api.views.EmailMultiAlternatives.send"):
+            resp = self.client.post(
+                "/api/project-invitations/",
+                {"email": self.member.email, "group": self.admin_group.pk, "project": self.project.pk},
+            )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.data["id"], invitation.pk)
+        invitation.refresh_from_db()
+        self.assertGreater(invitation.token_expiry, timezone.now())
+
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.post(self.url(invitation)).status_code, 200)
+        self.assertTrue(self.memberships(self.member).exists())
+
     def test_existing_member_gets_the_invited_role(self):
         ProjectMembership.objects.create(user=self.member, project=self.project, group=self.viewer_group)
         self.client.post(self.url(self.invite(self.member, self.admin_group)))
