@@ -6,7 +6,6 @@ The math lives in math_model/no_time_dependency_final/forest_stock_difference.py
 
 import ipcc.models as ipcc
 from api.models import DataSource
-from api.utilities import NON_MANGROVE_FACTOR
 from math_model.no_time_dependency_final.forest_stock_difference import ForestStockDifference
 
 STOCK_DIFFERENCE_LUC_ERROR = (
@@ -52,8 +51,9 @@ def calculate_stock_difference(calculator):
 def _ipcc_stocks(forest) -> dict[str, float | None]:
     """Pool -> IPCC reference stock (tC/ha) for forest remaining forest; None where the table has no row.
 
-    AGB: ForestManagementAGB (IPCC 2019 Vol. 4 ch. 4 Table 4.7), same row and mean as the gain-loss agb_max, x 0.47 tC/t d.m.
-    BGB: AGB x root-to-shoot (Table 4.4), whose classes are bounded by the AGB stock in t d.m./ha.
+    AGB: ForestManagementAGB (IPCC 2019 Vol. 4 ch. 4 Table 4.7), same row and mean as the gain-loss agb_max.
+    The table values are already tC/ha (the gain-loss Tier 2 panel shows them as such), so no carbon fraction is applied.
+    BGB: AGB x root-to-shoot (Table 4.4), with the class picked from the AGB stock as the gain-loss path does.
     Litter/deadwood: LitterDeadwoodCarbonStock (IPCC 2019 Vol. 4 ch. 2 Table 2.2).
     """
     activity = forest.activity
@@ -74,11 +74,10 @@ def _ipcc_stocks(forest) -> dict[str, float | None]:
     agb_ref = forest.get_agb_growth_ref(land_use_type=land_use_type, from_year=from_year)
     if agb_ref is None or agb_ref.agb_min is None or agb_ref.agb_max is None:
         return stocks
-    agb_dm = (agb_ref.agb_min + agb_ref.agb_max) / 2
-    stocks["agb"] = agb_dm * NON_MANGROVE_FACTOR
+    stocks["agb"] = (agb_ref.agb_min + agb_ref.agb_max) / 2
 
     rshoot = ipcc.ForestManagementRootToShoot.objects.get_max_below_threshold(
-        climate=climate, forest_type=forest.forest_type, region=region, land_use_type=land_use_type, threshold=agb_dm
+        climate=climate, forest_type=forest.forest_type, region=region, land_use_type=land_use_type, threshold=stocks["agb"]
     )
     if rshoot:
         stocks["bgb"] = stocks["agb"] * rshoot.value
