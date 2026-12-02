@@ -50,7 +50,11 @@ class Command(BaseCommand):
                 connection.close()
             log.exception(e)
             job.status = AsyncJob.Status.FAILED
-            job.error_message = str(e)[:2000]
+            from api.reports import NotReadyError
+            # NotReadyError text is written for users; anything else gets its type so the
+            # message is never empty (e.g. a bare KeyError()). Notes name the failing module.
+            detail = str(e) if isinstance(e, NotReadyError) else ": ".join(filter(None, [type(e).__name__, str(e)]))
+            job.error_message = "\n".join([detail, *getattr(e, "__notes__", [])])[:2000]
         finally:
             job.completed_at = timezone.now()
             job.save(update_fields=[

@@ -83,20 +83,28 @@ class ExcelRenderer:
         # Open the workbook once, write everything, then serialize once at the end.
         wb = self._manager.get_workbook()
 
-        self._write_skeleton(wb)
-        self._write_conditionality_summary(wb)
+        try:
+            self._write_skeleton(wb)
+            self._write_conditionality_summary(wb)
 
-        for activity_result in self.result.activity_results:
-            self._write_activity(wb, activity_result)
+            for activity_result in self.result.activity_results:
+                try:
+                    self._write_activity(wb, activity_result)
+                except Exception as e:
+                    e.add_note(f"Activity: {activity_result.title}")
+                    raise
 
-        self._write_results_sheet(wb[WS_RESULTS], "", "balance")
-        self._write_results_sheet(wb[WS_RESULTS_WITH], "_w", "flux")
-        self._write_results_sheet(wb[WS_RESULTS_WITHOUT], "_wo", "flux")
-        self._write_results_summary(wb)
-        self._write_shadow_price(wb)
-        self._write_inventory(wb)
-        self._write_indicators(wb)
-        write_scope_sheets(wb, self.result)
+            self._write_results_sheet(wb[WS_RESULTS], "", "balance")
+            self._write_results_sheet(wb[WS_RESULTS_WITH], "_w", "flux")
+            self._write_results_sheet(wb[WS_RESULTS_WITHOUT], "_wo", "flux")
+            self._write_results_summary(wb)
+            self._write_shadow_price(wb)
+            self._write_inventory(wb)
+            self._write_indicators(wb)
+            write_scope_sheets(wb, self.result)
+        except Exception as e:
+            e.add_note("While writing the Excel file (all calculations succeeded)")
+            raise
 
         return self._manager.finalize()
 

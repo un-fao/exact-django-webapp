@@ -149,13 +149,15 @@ class SendReportFailedEmailTestCase(TestCase):
         job = AsyncJob.objects.create(
             kind=AsyncJob.Kind.REPORT, status=AsyncJob.Status.FAILED,
             created_by=user, project=project,
-            error_message="Boom: something went wrong deep in the calculator.",
+            error_message="KeyError: 'climate'\nModule: Livestock (activity: A1)",
         )
         send_report_failed_email(job)
 
         self.assertEqual(len(mail.outbox), 1)
         msg = mail.outbox[0]
         self.assertEqual(msg.to, ["report-failed@example.com"])
+        self.assertIn("What went wrong:\nKeyError: 'climate'\nModule: Livestock (activity: A1)", msg.body)
+        self.assertIn("KeyError: &#x27;climate&#x27;<br>Module: Livestock (activity: A1)", msg.alternatives[0][0])
         # A failure email carries no download link, so it must still send with
         # BACKEND_BASE_URL unset and must not contain a tokenized link.
         self.assertNotIn("/download/?token=", msg.body)
