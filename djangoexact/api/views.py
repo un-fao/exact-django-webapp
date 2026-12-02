@@ -2252,6 +2252,10 @@ class ProjectInvitationViewSet(viewsets.ModelViewSet, AuthenticatedViewSet):
             logging.warning(f"Invitation for {user.email} already sent with id {invitation.pk}")
             return Response({"message": f"Invitation for {user.email} already sent for group {invitation.group.name}"}, status=http_status.HTTP_200_OK)
 
+        # A re-sent pending invite reuses the row, so renew its window or the email carries an already-expired link.
+        invitation.token_expiry = timezone.now() + timezone.timedelta(days=3)
+        invitation.save(update_fields=["token_expiry", "updated_at"])
+
         invitation_link = reverse("projectinvitations-accept", args=[invitation.token])
         invitation_subject = f'[EX-ACT] You have been invited to join the project "{project.name}"'
         context = {
@@ -2260,7 +2264,7 @@ class ProjectInvitationViewSet(viewsets.ModelViewSet, AuthenticatedViewSet):
             "invitation_recipient_name": user.get_full_name(),
             "invitation_link": request.build_absolute_uri(invitation_link),
             "exact_email": "ex-act@fao.org",
-            "invitation_date": invitation.created_at.strftime("%Y-%m-%d"),
+            "invitation_date": timezone.now().strftime("%Y-%m-%d"),
             "invitation_sender": invitation.sender.get_full_name(),
         }
 
