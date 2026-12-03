@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from itertools import zip_longest
 from typing import Any
 
+from .constants import SPC_USD_YEAR
+
 
 @dataclass
 class MetadataWrite:
@@ -231,6 +233,8 @@ class ProjectResult:
     extra_shadow_prices: list[Any]     # Extrapolated SPC instances
 
     inventory_items: list[InventoryItem]
+
+    spc_usd_year: int = SPC_USD_YEAR  # US dollars of this year in the shadow prices
 
     # Finalized projects only: the PDF indicators (and SOC value) frozen at finalization, in the
     # active language. None means the template context computes them live.

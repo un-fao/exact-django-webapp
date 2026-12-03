@@ -18,7 +18,7 @@ import api.models as api_models
 import api.calculators as calculators
 import ipcc.models as ipcc_models
 from api.inventory_labels import inventory_label
-from .constants import SPC_INCREASE_RATE
+from .constants import SPC_INCREASE_RATE, SPC_USD_YEAR
 from .data_types import (
     ActivityResult,
     EmissionsAggregator,
@@ -427,6 +427,7 @@ class BaseProjectReport:
             nominal_shadow_prices=nominal_spcs,
             extra_shadow_prices=extra_spcs,
             inventory_items=inventory_items,
+            spc_usd_year=self.frozen.spc_usd_year() if self.frozen else SPC_USD_YEAR,
             frozen_indicators=self.frozen.indicators() if self.frozen else None,
             indicators=indicators,
         )

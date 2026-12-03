@@ -2,6 +2,10 @@
 
 # Shadow Price of Carbon annual increase rate (post-2050 extrapolation)
 SPC_INCREASE_RATE = 0.0225
+# Price year of the ShadowPriceOfCarbon table (US dollars of this year)
+SPC_USD_YEAR = 2025
+# Price year of the report data frozen before the table moved to 2025 USD
+SPC_LEGACY_USD_YEAR = 2017
 
 # Worksheet names
 WS_RESULTS = "Results"
