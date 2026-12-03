@@ -20,6 +20,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.utils import translation
 from django.utils.functional import Promise
 
+from .constants import SPC_LEGACY_USD_YEAR, SPC_USD_YEAR
 from .data_types import InventoryItem, MetadataWrite, ModuleResult, ResultRow, T2Override
 
 log = logging.getLogger("console")
@@ -101,7 +102,7 @@ def module_result_from_json(data: dict) -> ModuleResult:
 class CapturedReportData:
     modules: dict  # (model class, pk) -> {lang: module result json}
     activities: dict  # activity pk -> {lang: {"t2_overrides": [...]}}
-    project: dict  # {"shadow_prices": [[year, min, max], ...], "indicators": {lang: {...}}}
+    project: dict  # {"shadow_prices": [[year, min, max], ...], "spc_usd_year": int, "indicators": {lang: {...}}}
 
 
 def capture_report_data(project) -> CapturedReportData:
@@ -138,7 +139,7 @@ def capture_report_data(project) -> CapturedReportData:
     return CapturedReportData(
         modules=modules,
         activities=activities,
-        project=_plain({"shadow_prices": shadow_prices, "indicators": indicators_by_lang}),
+        project=_plain({"shadow_prices": shadow_prices, "spc_usd_year": SPC_USD_YEAR, "indicators": indicators_by_lang}),
     )
 
 
@@ -218,6 +219,10 @@ class FrozenReport:
             ipcc_models.ShadowPriceOfCarbon(year=year, min_value=min_value, max_value=max_value)
             for year, min_value, max_value in data["shadow_prices"]
         ]
+
+    def spc_usd_year(self) -> int:
+        # Data frozen before the shadow prices moved to 2025 USD has no price year: it is 2017 USD.
+        return self._get(self._project_ct, self._project_pk, "the project").get("spc_usd_year", SPC_LEGACY_USD_YEAR)
 
     def indicators(self) -> dict:
         return self._in_language(self._get(self._project_ct, self._project_pk, "the project")["indicators"])

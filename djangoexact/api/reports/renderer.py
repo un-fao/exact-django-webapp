@@ -477,12 +477,12 @@ class ExcelRenderer:
         # Nominal SPC table
         ws.cell(
             row=SPC_NOMINAL_ROW, column=1,
-            value="Shadow Price of Carbon, nominal (2017 $US) - World Bank*",
+            value=f"Shadow Price of Carbon, nominal ({self.result.spc_usd_year} $US) - World Bank*",
         ).fill = _ORANGE
         for col in range(2, 8):
             ws.cell(row=SPC_NOMINAL_ROW, column=col, value="").fill = _ORANGE
         ws.cell(row=SPC_NOMINAL_ROW + 1, column=1, value="Year")
-        ws.cell(row=SPC_NOMINAL_ROW + 2, column=1, value="Low 2017")
+        ws.cell(row=SPC_NOMINAL_ROW + 2, column=1, value=f"Low {self.result.spc_usd_year}")
         ws.cell(row=SPC_NOMINAL_ROW + 3, column=1, value="High")
 
         nominal = self.result.nominal_shadow_prices
