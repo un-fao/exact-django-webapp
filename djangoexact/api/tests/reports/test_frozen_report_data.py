@@ -18,7 +18,13 @@ import ipcc.models as ipcc_models
 from api.models import FinalizedReportData, Project, StatusType
 from api.reports import NotReadyError, compute_project_result
 from api.reports.data_types import InventoryItem, MetadataWrite, ModuleResult, ResultRow
-from api.reports.frozen import LANGUAGES, FrozenReport, module_result_from_json, module_result_to_json
+from api.reports.frozen import (
+    LANGUAGES,
+    FrozenReport,
+    capture_report_data,
+    module_result_from_json,
+    module_result_to_json,
+)
 from api.reports.modules import InputReport
 from api.services import finalization
 from api.tests.factories import ActivityFactory, InputFactory
@@ -110,6 +116,24 @@ class FrozenReportDataTestCase(FrozenProjectTestCase):
 
         served = [(sp.year, sp.min_value) for sp in compute_project_result(self.project).nominal_shadow_prices]
         self.assertEqual(served, frozen)
+
+    def test_shadow_prices_carry_the_price_year_they_were_frozen_in(self):
+        with calculator_returning(1.0):
+            self.finalize()
+
+        self.assertEqual(compute_project_result(self.project).spc_usd_year, 2025)
+
+    def test_report_data_frozen_before_the_price_year_existed_is_2017_usd(self):
+        def capture_without_price_year(project):
+            captured = capture_report_data(project)
+            del captured.project["spc_usd_year"]
+            return captured
+
+        with calculator_returning(1.0), \
+             mock.patch("api.reports.frozen.capture_report_data", side_effect=capture_without_price_year):
+            self.finalize()
+
+        self.assertEqual(compute_project_result(self.project).spc_usd_year, 2017)
 
     def test_indicators_and_soc_come_from_the_snapshot(self):
         with calculator_returning(1.0):
