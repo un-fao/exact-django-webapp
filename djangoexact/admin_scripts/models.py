@@ -37,6 +37,8 @@ class ComputationJob(models.Model):
     )
     error_message = models.TextField(blank=True, default="")
     progress = models.PositiveSmallIntegerField(default=0)
+    # How much of the permutation grid the run covered (see compute_module_slice).
+    coverage = models.JSONField(default=dict, blank=True)
 
     # Tracking
     created_at = models.DateTimeField(auto_now_add=True)

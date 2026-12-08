@@ -6,7 +6,7 @@ from functools import wraps
 import requests
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Avg, Count
 from django.http import FileResponse, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -20,7 +20,7 @@ from admin_scripts.gap_detector import detect_gap
 from admin_scripts.job_dispatcher import cancel_job, enqueue_for_test_run, enqueue_or_join
 from admin_scripts.luc_permutations import display_value
 from admin_scripts.models import ComputationJob, ModuleTestRun
-from admin_scripts.scenario_utils import stats_for_scenario
+from admin_scripts.scenario_utils import _build_single_change_q, stats_for_scenario
 from admin_scripts.test_planner import _resolve_value_source, plan_module_tests
 from api.models import Climate, Country, Moisture, SoilType
 from minitool.models import ChangeRecord
@@ -594,7 +594,11 @@ def htmx_run_scenario(request):
         error = "Please add at least one change."
         context["error"] = error
     else:
-        stats = stats_for_scenario(changes, global_filters)
+        try:
+            stats = stats_for_scenario(changes, global_filters)
+        except ValueError as e:  # invalid unit, or two changes in one module
+            error = context["error"] = str(e)
+            changes = []
 
         # Per-change so mixed valid+gap scenarios surface both panels.
         for change in changes:
@@ -612,7 +616,7 @@ def htmx_run_scenario(request):
         if gaps:
             context["gaps"] = gaps
         # Hide stats only when every change is a gap (preserves prior UX).
-        if stats["count"] > 0 or not gaps:
+        if stats is not None and (stats["count"] > 0 or not gaps):
             context["statistics"] = stats
 
     # Always-present payload for the Compare tab. ``statistics`` is included
@@ -621,7 +625,7 @@ def htmx_run_scenario(request):
         "scenario_index": scenario_index,
         "scenario_name": request.POST.get(f"{prefix}scenario_name", ""),
         "category": request.POST.get(f"{prefix}category", ""),
-        "statistics": stats if stats is not None else _empty_stats(),
+        "statistics": stats if stats is not None else stats_for_scenario([], {}),
         "gaps": gaps,
         "error": error,
         "not_computed": not_computed,
@@ -629,30 +633,6 @@ def htmx_run_scenario(request):
     context["result_json"] = json.dumps(payload, default=str)
 
     return render(request, "admin_scripts/partials/scenario_results.html", context)
-
-
-def _empty_stats():
-    """Empty stats dict in the same shape ``stats_for_scenario`` returns.
-    Used by ``htmx_run_scenario`` when no changes were provided, so the
-    Compare tab always sees a stable schema.
-    """
-    return {
-        "count": 0,
-        "sum_total": 0.0,
-        "mean": None,
-        "median": None,
-        "min": None,
-        "max": None,
-        "std": None,
-        "q1": None,
-        "q3": None,
-        "iqr": None,
-        "ci_95": None,
-        "ci_99": None,
-        "outliers_low": 0,
-        "outliers_high": 0,
-        "per_change": [],
-    }
 
 
 @login_required(login_url="/admin/login/")
@@ -730,12 +710,15 @@ def compile_scenarios_export(request):
 
     now = datetime.now()
     requested_by = request.user.get_username() if request.user.is_authenticated else None
-    workbook_bytes = build_scenarios_workbook(
-        scenarios,
-        global_filters,
-        requested_by=requested_by,
-        now=now,
-    )
+    try:
+        workbook_bytes = build_scenarios_workbook(
+            scenarios,
+            global_filters,
+            requested_by=requested_by,
+            now=now,
+        )
+    except ValueError as e:  # invalid unit, or two changes in one module
+        return HttpResponse(str(e), status=400)
 
     filename = f"scenarios_{now.strftime('%Y%m%d_%H%M%S')}.xlsx"
     return FileResponse(
@@ -772,10 +755,14 @@ def _summarize_completed_job(job):
         "filters": {},
         "unit": "",
     }
-    stats = stats_for_scenario([change], {})
-    mean = stats["mean"]
+    # Count and mean only: stats_for_scenario also builds breakdowns and
+    # drivers, too heavy to run for every job on the test-run page.
+    agg = ChangeRecord.objects.filter(_build_single_change_q(change, {})).aggregate(
+        count=Count("id"), mean=Avg("total"),
+    )
+    mean = agg["mean"]
     mean_str = f"{mean:.2f}" if mean is not None else ""
-    return {"count": stats["count"], "mean_str": mean_str}
+    return {"count": agg["count"], "mean_str": mean_str}
 
 
 def _build_run_rows(run):

@@ -197,247 +197,265 @@ class ScenarioUtilsTest(TestCase):
         self.assertEqual(_coerce_unit(2.0), 2.0)
         self.assertEqual(_coerce_unit(0), 0.0)
 
-    def test_coerce_unit_defaults_to_one_on_invalid_input(self):
+    def test_coerce_unit_blank_means_one_unit(self):
         from admin_scripts.scenario_utils import _coerce_unit
         self.assertEqual(_coerce_unit(None), 1.0)
         self.assertEqual(_coerce_unit(""), 1.0)
         self.assertEqual(_coerce_unit("   "), 1.0)
-        self.assertEqual(_coerce_unit("abc"), 1.0)
 
-    def test_coerce_unit_clamps_negative_to_one(self):
-        from admin_scripts.scenario_utils import _coerce_unit
-        self.assertEqual(_coerce_unit("-2"), 1.0)
-        self.assertEqual(_coerce_unit(-0.5), 1.0)
-
-    def test_coerce_unit_rejects_non_finite_values(self):
+    def test_coerce_unit_rejects_invalid_values(self):
+        # A typo used to fall back to 1.0 silently and skew the scenario.
         import math
         from admin_scripts.scenario_utils import _coerce_unit
-        self.assertEqual(_coerce_unit(float("nan")), 1.0)
-        self.assertEqual(_coerce_unit(float("inf")), 1.0)
-        self.assertEqual(_coerce_unit(float("-inf")), 1.0)
-        self.assertEqual(_coerce_unit("nan"), 1.0)
-        self.assertEqual(_coerce_unit("inf"), 1.0)
-        self.assertEqual(_coerce_unit(math.nan), 1.0)
+        for bad in ("abc", "1,5", "-2", -0.5, float("nan"), float("inf"), float("-inf"), "nan", "inf", math.nan):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _coerce_unit(bad)
 
-    def test_stats_for_scenario_unit_one_matches_legacy_baseline(self):
-        from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
+    def _grassland_change(self, unit=None, **extra):
+        change = {
             "module_type": "Grassland",
             "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
             "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            "unit": "1",
-        }]
-        stats = stats_for_scenario(changes, {})
+            **extra,
+        }
+        if unit is not None:
+            change["unit"] = unit
+        return change
+
+    def _cropland_change(self, total=-0.5, unit="1"):
+        ChangeRecord.objects.create(
+            module_type="Annual Cropland", region="Central Asia", climate="Cool Temperate",
+            moisture="Moist", soil_type="High Activity Clay", total=total,
+            field="organic_input_type", from_value="Low C input", to_value="High C input",
+        )
+        return {
+            "module_type": "Annual Cropland",
+            "start": {"field": "organic_input_type", "value": "Low C input"},
+            "end": {"field": "organic_input_type", "value": "High C input"},
+            "unit": unit,
+        }
+
+    def test_stats_for_scenario_single_change_unit_one(self):
+        from admin_scripts.scenario_utils import stats_for_scenario
+        stats = stats_for_scenario([self._grassland_change("1")], {})
         self.assertEqual(stats["count"], 5)
-        self.assertAlmostEqual(stats["sum_total"], -10.0, places=5)
         self.assertAlmostEqual(stats["mean"], -2.0, places=5)
         self.assertAlmostEqual(stats["median"], -2.0, places=5)
         self.assertAlmostEqual(stats["min"], -3.0, places=5)
         self.assertAlmostEqual(stats["max"], -1.0, places=5)
+        # inclusive quantiles of [-3, -2.5, -2, -1.5, -1]
+        self.assertAlmostEqual(stats["q1"], -2.5, places=5)
+        self.assertAlmostEqual(stats["q3"], -1.5, places=5)
+        self.assertAlmostEqual(stats["p5"], -2.9, places=5)
+        self.assertAlmostEqual(stats["p95"], -1.1, places=5)
+        self.assertFalse(stats["incomplete"])
+        for removed in ("sum_total", "ci_95", "ci_99"):
+            self.assertNotIn(removed, stats)
 
-    def test_stats_for_scenario_missing_unit_defaults_to_one(self):
+    def test_stats_for_scenario_missing_or_blank_unit_is_one(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            # no "unit" key at all
-        }]
-        stats = stats_for_scenario(changes, {})
-        self.assertEqual(stats["count"], 5)
-        self.assertAlmostEqual(stats["sum_total"], -10.0, places=5)
-        self.assertAlmostEqual(stats["mean"], -2.0, places=5)
-
-    def test_stats_for_scenario_blank_unit_defaults_to_one(self):
-        from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            "unit": "",
-        }]
-        stats = stats_for_scenario(changes, {})
-        self.assertAlmostEqual(stats["sum_total"], -10.0, places=5)
-        self.assertAlmostEqual(stats["mean"], -2.0, places=5)
+        for change in (self._grassland_change(), self._grassland_change("")):
+            stats = stats_for_scenario([change], {})
+            self.assertAlmostEqual(stats["mean"], -2.0, places=5)
 
     def test_stats_for_scenario_unit_scales_distribution(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            "unit": "2",
-        }]
-        stats = stats_for_scenario(changes, {})
+        stats = stats_for_scenario([self._grassland_change("2")], {})
+        baseline = stats_for_scenario([self._grassland_change("1")], {})
         self.assertEqual(stats["count"], 5)
-        self.assertAlmostEqual(stats["sum_total"], -20.0, places=5)
-        self.assertAlmostEqual(stats["mean"], -4.0, places=5)
-        self.assertAlmostEqual(stats["median"], -4.0, places=5)
-        self.assertAlmostEqual(stats["min"], -6.0, places=5)
-        self.assertAlmostEqual(stats["max"], -2.0, places=5)
-        # std and CI scale linearly with the multiplier
-        unit_one_changes = [dict(changes[0], unit="1")]
-        baseline = stats_for_scenario(unit_one_changes, {})
-        self.assertAlmostEqual(stats["std"], baseline["std"] * 2, places=5)
-        self.assertAlmostEqual(stats["ci_95"], baseline["ci_95"] * 2, places=5)
-        self.assertAlmostEqual(stats["ci_99"], baseline["ci_99"] * 2, places=5)
+        for key in ("mean", "median", "min", "max", "q1", "q3", "p5", "p95", "std", "iqr"):
+            self.assertAlmostEqual(stats[key], baseline[key] * 2, places=5, msg=key)
 
     def test_stats_for_scenario_unit_zero_zeros_out_distribution(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            "unit": "0",
-        }]
-        stats = stats_for_scenario(changes, {})
+        stats = stats_for_scenario([self._grassland_change("0")], {})
         self.assertEqual(stats["count"], 5)
-        self.assertEqual(stats["sum_total"], 0.0)
-        self.assertEqual(stats["mean"], 0.0)
-        self.assertEqual(stats["min"], 0.0)
-        self.assertEqual(stats["max"], 0.0)
-        self.assertEqual(stats["std"], 0.0)
+        for key in ("mean", "min", "max", "std", "p5", "p95"):
+            self.assertEqual(stats[key], 0.0, msg=key)
 
-    def test_stats_for_scenario_negative_unit_treated_as_one(self):
+    def test_stats_for_scenario_negative_unit_raises(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
+        with self.assertRaises(ValueError):
+            stats_for_scenario([self._grassland_change("-2")], {})
+
+    def test_stats_for_scenario_adds_changes_instead_of_pooling(self):
+        # 10 ha of grassland (mean -2/ha) + 4 ha of cropland (-0.5/ha) = -22.
+        # Pooling the 6 records would have given a mean of about -1.75.
+        from admin_scripts.scenario_utils import stats_for_scenario
+        stats = stats_for_scenario([self._grassland_change("10"), self._cropland_change(unit="4")], {})
+        self.assertEqual(stats["count"], 6)
+        self.assertAlmostEqual(stats["mean"], 10 * -2.0 + 4 * -0.5, places=5)
+        self.assertAlmostEqual(stats["p5"], 10 * -2.9 + 4 * -0.5, places=5)
+        self.assertAlmostEqual(stats["p95"], 10 * -1.1 + 4 * -0.5, places=5)
+        self.assertAlmostEqual(stats["min"], 10 * -3.0 + 4 * -0.5, places=5)
+
+    def test_stats_for_scenario_mean_does_not_depend_on_record_count(self):
+        # Doubling the computed contexts of a change with the same values must not
+        # shift the scenario, unlike the old pooled mean and sum_total.
+        from admin_scripts.scenario_utils import stats_for_scenario
+        changes = [self._grassland_change("1"), self._cropland_change(unit="1")]
+        before = stats_for_scenario(changes, {})
+        ChangeRecord.objects.create(  # same value, one more context
+            module_type="Annual Cropland", region="Eastern Europe", climate="Cool Temperate",
+            moisture="Moist", soil_type="High Activity Clay", total=-0.5,
+            field="organic_input_type", from_value="Low C input", to_value="High C input",
+        )
+        after = stats_for_scenario(changes, {})
+        self.assertEqual(after["count"], before["count"] + 1)
+        self.assertAlmostEqual(before["mean"], after["mean"], places=9)
+
+    def test_stats_for_scenario_rejects_two_changes_in_one_module(self):
+        # Two changes in one module would be the same hectare, which the
+        # one-change-at-a-time permutations cannot represent.
+        from admin_scripts.scenario_utils import stats_for_scenario
+        with self.assertRaisesRegex(ValueError, "one change per module.*Grassland"):
+            stats_for_scenario([self._grassland_change("1"), self._grassland_change("3")], {})
+
+    def test_stats_for_scenario_incomplete_when_a_change_has_no_records(self):
+        from admin_scripts.scenario_utils import stats_for_scenario
+        missing = {
+            "module_type": "Livestock",
+            "start": {"field": "livestock_production_type", "value": "Nope"},
+            "end": {"field": "livestock_production_type", "value": "Nada"},
+        }
+        stats = stats_for_scenario([self._grassland_change("1"), missing], {})
+        self.assertTrue(stats["incomplete"])
+        self.assertEqual(stats["count"], 5)
+        self.assertIsNone(stats["mean"])
+        self.assertIsNone(stats["p95"])
+        self.assertEqual([pc["count"] for pc in stats["per_change"]], [5, 0])
+
+    def _grassland_context(self, total, climate="Cool Temperate", soil="High Activity Clay", fire=True, region="Central Asia"):
+        ChangeRecord.objects.create(
+            module_type="Grassland", region=region, climate=climate, moisture="Moist",
+            soil_type=soil, total=total, field="grassland_management_type",
+            from_value="Improved Grassland", to_value="Degraded",
+            csv_row_data={
+                "module": "Grassland", "climate": climate, "soil_type": soil,
+                "grassland_management_type_start": "Improved Grassland",
+                "grassland_management_type_w": "Degraded",
+                "is_fire_used_start": fire, "is_fire_used_w": fire, "is_fire_used_wo": fire,
+            },
+        )
+
+    def _degradation(self):
+        return {
             "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            "unit": "-2",
-        }]
-        stats = stats_for_scenario(changes, {})
-        # negative unit clamps to 1.0 — sum stays negative, not positive
-        self.assertAlmostEqual(stats["sum_total"], -10.0, places=5)
+            "start": {"field": "grassland_management_type", "value": "Improved Grassland"},
+            "end": {"field": "grassland_management_type", "value": "Degraded"},
+        }
 
-    def test_stats_for_scenario_overlapping_changes_count_once_per_change(self):
+    def test_per_change_share_reducing_and_per_year(self):
+        from admin_scripts.scenario_utils import ACCOUNTING_YEARS, stats_for_scenario
+        for i, total in enumerate((-2.0, -1.0, 1.0, -3.0)):
+            self._grassland_context(total, region=f"Region {i}")
+        stats = stats_for_scenario([self._degradation()], {})
+        pc = stats["per_change"][0]
+        self.assertAlmostEqual(pc["share_reducing"], 0.75)
+        self.assertAlmostEqual(pc["mean_per_year"], -1.25 / ACCOUNTING_YEARS)
+        self.assertAlmostEqual(stats["per_year"]["mean"], stats["mean"] / ACCOUNTING_YEARS)
+        self.assertIn("AR6", stats["assumptions"])
+
+    def test_per_change_breakdowns_by_climate_and_soil(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        # Both changes match the same 5 Grassland records (same module_type/field/values).
-        # With units 1 and 3, the distribution gets 5 + 5 = 10 scaled values:
-        # 5 of [-3, -2.5, -2, -1.5, -1] and 5 of [-9, -7.5, -6, -4.5, -3].
-        changes = [
-            {
-                "module_type": "Grassland",
-                "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-                "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-                "unit": "1",
-            },
-            {
-                "module_type": "Grassland",
-                "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-                "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-                "unit": "3",
-            },
-        ]
-        stats = stats_for_scenario(changes, {})
-        self.assertEqual(stats["count"], 10)
-        # sum = -10 * 1 + -10 * 3 = -40
-        self.assertAlmostEqual(stats["sum_total"], -40.0, places=5)
+        self._grassland_context(-4.0, climate="Tropical", soil="Sandy")
+        self._grassland_context(-2.0, climate="Tropical", soil="High Activity Clay")
+        self._grassland_context(1.0, climate="Cool Temperate", soil="Sandy")
+        by_climate, by_soil = stats_for_scenario([self._degradation()], {})["per_change"][0]["breakdowns"]
+        self.assertEqual(
+            [(g["group"], g["count"], g["mean"], g["share_reducing"]) for g in by_climate["groups"]],
+            [("Cool Temperate / Moist", 1, 1.0, 0.0), ("Tropical / Moist", 2, -3.0, 1.0)],
+        )
+        self.assertEqual(
+            [(g["group"], g["count"], g["mean"]) for g in by_soil["groups"]],
+            [("High Activity Clay", 1, -2.0), ("Sandy", 2, -1.5)],
+        )
+
+    def test_drivers_rank_inputs_by_gap_in_mean(self):
+        # Fire moves the mean by 5, climate by 1; the changed field and the
+        # _w/_wo copies never appear.
+        from admin_scripts.scenario_utils import stats_for_scenario
+        self._grassland_context(-6.0, climate="Tropical", fire=True)
+        self._grassland_context(-1.0, climate="Tropical", fire=False)
+        self._grassland_context(-5.0, climate="Cool Temperate", fire=True)
+        self._grassland_context(0.0, climate="Cool Temperate", fire=False)
+        drivers = stats_for_scenario([self._degradation()], {})["per_change"][0]["drivers"]
+        self.assertEqual([d["input"] for d in drivers], ["is_fire_used", "climate"])
+        self.assertAlmostEqual(drivers[0]["spread"], 5.0)
+        self.assertEqual((drivers[0]["lowest"], drivers[0]["highest"]), ("True", "False"))
+
+    def test_coverage_comes_from_the_latest_completed_job(self):
+        from admin_scripts.models import ComputationJob
+        from admin_scripts.scenario_utils import stats_for_scenario
+        self._grassland_context(-1.0)
+        self.assertIsNone(stats_for_scenario([self._degradation()], {})["per_change"][0]["coverage"])
+        coverage = {"possible": 96, "with_effect": 1, "no_effect": 3, "errors": 0,
+                    "no_reference_data": 0, "capped": False}
+        ComputationJob.objects.create(
+            filters_hash="x", module_type="Grassland", attribute="grassland_management_type",
+            from_value="Improved Grassland", to_value="Degraded",
+            status=ComputationJob.Status.COMPLETED, coverage=coverage,
+        )
+        self.assertEqual(stats_for_scenario([self._degradation()], {})["per_change"][0]["coverage"], coverage)
 
     def test_stats_for_scenario_no_changes_returns_empty_stats(self):
         from admin_scripts.scenario_utils import stats_for_scenario
         stats = stats_for_scenario([], {})
         self.assertEqual(stats["count"], 0)
-        self.assertEqual(stats["sum_total"], 0.0)
         self.assertIsNone(stats["mean"])
         self.assertIsNone(stats["std"])
+        self.assertFalse(stats["incomplete"])
+        self.assertEqual(stats["per_change"], [])
 
     def test_stats_for_scenario_skips_changes_without_module_type(self):
         from admin_scripts.scenario_utils import stats_for_scenario
         changes = [
-            {
-                "module_type": "",
-                "start": {"field": "x", "value": "a"},
-                "end": {"field": "x", "value": "b"},
-                "unit": "2",
-            },
-            {
-                "module_type": "Grassland",
-                "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-                "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-                "unit": "1",
-            },
+            {"module_type": "", "start": {"field": "x", "value": "a"}, "end": {"field": "x", "value": "b"}, "unit": "2"},
+            self._grassland_change("1"),
         ]
         stats = stats_for_scenario(changes, {})
-        # Only the second change contributes; first is skipped.
         self.assertEqual(stats["count"], 5)
-        self.assertAlmostEqual(stats["sum_total"], -10.0, places=5)
+        self.assertAlmostEqual(stats["mean"], -2.0, places=5)
 
     def test_stats_for_scenario_no_outliers_in_baseline_fixture(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        # The five-record baseline fixture (-3.0, -2.5, -2.0, -1.5, -1.0) has no
-        # values past Q3+1.5*IQR or below Q1-1.5*IQR.
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-        }]
-        stats = stats_for_scenario(changes, {})
+        stats = stats_for_scenario([self._grassland_change()], {})
         self.assertEqual(stats["outliers_low"], 0)
         self.assertEqual(stats["outliers_high"], 0)
 
     def test_stats_for_scenario_counts_outliers_outside_iqr_fences(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        # Add two extreme records - one well below Q1 - 1.5*IQR, one above.
-        # Baseline fixture has fences ~(-5.0, 1.0); -100 sits far below the
-        # low fence and 50 sits far above the high fence regardless of how
-        # the extreme records shift Q1/Q3.
         for extreme in (-100.0, 50.0):
             ChangeRecord.objects.create(
-                module_type="Grassland",
-                region="Central Asia",
-                climate="Cool Temperate",
-                moisture="Moist",
-                soil_type="High Activity Clay",
-                total=extreme,
-                field="grassland_management_type",
-                from_value="Non-Degraded",
-                to_value="Improved Grassland",
+                module_type="Grassland", region="Central Asia", climate="Cool Temperate",
+                moisture="Moist", soil_type="High Activity Clay", total=extreme,
+                field="grassland_management_type", from_value="Non-Degraded", to_value="Improved Grassland",
+                csv_row_data={"row": extreme},  # distinct unique key per record
             )
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-        }]
-        stats = stats_for_scenario(changes, {})
+        stats = stats_for_scenario([self._grassland_change()], {})
         self.assertEqual(stats["count"], 7)
         self.assertEqual(stats["outliers_low"], 1)
         self.assertEqual(stats["outliers_high"], 1)
 
-    def test_stats_for_scenario_outlier_counts_zero_when_iqr_undefined(self):
+    def test_stats_for_scenario_single_record(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        # With fewer than 4 values, IQR is undefined; outlier counts must be 0.
         ChangeRecord.objects.all().delete()
         ChangeRecord.objects.create(
-            module_type="Grassland",
-            region="Central Asia",
-            climate="Cool Temperate",
-            moisture="Moist",
-            soil_type="High Activity Clay",
-            total=1.0,
-            field="grassland_management_type",
-            from_value="Non-Degraded",
-            to_value="Improved Grassland",
+            module_type="Grassland", region="Central Asia", climate="Cool Temperate",
+            moisture="Moist", soil_type="High Activity Clay", total=1.0,
+            field="grassland_management_type", from_value="Non-Degraded", to_value="Improved Grassland",
         )
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-        }]
-        stats = stats_for_scenario(changes, {})
+        stats = stats_for_scenario([self._grassland_change("3")], {})
         self.assertEqual(stats["count"], 1)
+        self.assertEqual(stats["mean"], 3.0)
+        self.assertEqual(stats["p5"], 3.0)
+        self.assertIsNone(stats["std"])
         self.assertEqual(stats["outliers_low"], 0)
         self.assertEqual(stats["outliers_high"], 0)
 
     def test_stats_for_scenario_per_change_single_change(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        changes = [{
-            "module_type": "Grassland",
-            "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-            "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-            "unit": "2",
-        }]
-        stats = stats_for_scenario(changes, {})
+        stats = stats_for_scenario([self._grassland_change("2")], {})
         self.assertEqual(len(stats["per_change"]), 1)
         entry = stats["per_change"][0]
         self.assertEqual(entry["module_type"], "Grassland")
@@ -446,48 +464,21 @@ class ScenarioUtilsTest(TestCase):
         self.assertEqual(entry["to_value"], "Improved Grassland")
         self.assertEqual(entry["unit"], 2.0)
         self.assertEqual(entry["count"], 5)
-        self.assertAlmostEqual(entry["sum"], -20.0, places=5)
-        self.assertAlmostEqual(entry["mean"], -4.0, places=5)
+        self.assertAlmostEqual(entry["mean"], -2.0, places=5)  # per unit
+        self.assertAlmostEqual(entry["contribution"], -4.0, places=5)
+        self.assertNotIn("sum", entry)
         self.assertEqual(
             entry["label"],
-            "Grassland: Non-Degraded → Improved Grassland",
+            "Grassland grassland_management_type: Non-Degraded → Improved Grassland",
         )
 
     def test_stats_for_scenario_per_change_two_changes_preserves_order(self):
         from admin_scripts.scenario_utils import stats_for_scenario
-        ChangeRecord.objects.create(
-            module_type="Annual Cropland",
-            region="Central Asia",
-            climate="Cool Temperate",
-            moisture="Moist",
-            soil_type="High Activity Clay",
-            total=-0.5,
-            field="organic_input_type",
-            from_value="Low C input",
-            to_value="High C input",
-        )
-        changes = [
-            {
-                "module_type": "Annual Cropland",
-                "start": {"field": "organic_input_type", "value": "Low C input"},
-                "end": {"field": "organic_input_type", "value": "High C input"},
-                "unit": "1",
-            },
-            {
-                "module_type": "Grassland",
-                "start": {"field": "grassland_management_type", "value": "Non-Degraded"},
-                "end": {"field": "grassland_management_type", "value": "Improved Grassland"},
-                "unit": "1",
-            },
-        ]
-        stats = stats_for_scenario(changes, {})
-        self.assertEqual(len(stats["per_change"]), 2)
-        self.assertEqual(stats["per_change"][0]["module_type"], "Annual Cropland")
-        self.assertEqual(stats["per_change"][0]["count"], 1)
-        self.assertAlmostEqual(stats["per_change"][0]["sum"], -0.5, places=5)
-        self.assertEqual(stats["per_change"][1]["module_type"], "Grassland")
-        self.assertEqual(stats["per_change"][1]["count"], 5)
-        self.assertAlmostEqual(stats["per_change"][1]["sum"], -10.0, places=5)
+        stats = stats_for_scenario([self._cropland_change(unit="1"), self._grassland_change("1")], {})
+        self.assertEqual([pc["module_type"] for pc in stats["per_change"]], ["Annual Cropland", "Grassland"])
+        self.assertEqual([pc["count"] for pc in stats["per_change"]], [1, 5])
+        self.assertAlmostEqual(stats["per_change"][0]["contribution"], -0.5, places=5)
+        self.assertAlmostEqual(stats["per_change"][1]["contribution"], -2.0, places=5)
 
     def test_stats_for_scenario_per_change_skips_change_without_module_type(self):
         from admin_scripts.scenario_utils import stats_for_scenario
@@ -656,7 +647,7 @@ class CompileScenariosViewTest(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Results")
-        self.assertContains(response, "Count")
+        self.assertContains(response, "Records:")
 
     def test_run_scenario_no_matching_records(self):
         self.client.login(email="staff@example.com", password="testpass123")
@@ -1036,13 +1027,13 @@ class CompileScenariosViewTest(TestCase):
         import openpyxl
         buf = io.BytesIO(b"".join(response.streaming_content))
         wb = openpyxl.load_workbook(buf)
-        ws = wb["Test Export Changes"]
-        # Header row
-        headers = [cell.value for cell in ws[1]]
-        self.assertIn("Units", headers)
-        units_col = headers.index("Units")
-        # Parser stores the raw POSTed string; xlsx cell preserves that string.
-        self.assertEqual(ws[2][units_col].value, "2.5")
+        ws = wb["Test Export"]
+        header_row = next(r for r in ws.iter_rows() if r[0].value == "Change #")
+        headers = [cell.value for cell in header_row]
+        first_change = ws[header_row[0].row + 1]
+        # The unit is validated and written as a number.
+        self.assertEqual(first_change[headers.index("Unit")].value, 2.5)
+        self.assertIsNotNone(first_change[headers.index("Contribution")].value)
 
     def test_export_summary_reflects_unit_scaling(self):
         self.client.login(email="staff@example.com", password="testpass123")
@@ -1062,9 +1053,10 @@ class CompileScenariosViewTest(TestCase):
         wb = openpyxl.load_workbook(buf)
         ws = wb["Summary"]
         headers = [cell.value for cell in ws[1]]
-        sum_col = headers.index("Sum Total")
-        # Fixture has one matching Grassland row with total=-2.0; unit=2 -> sum=-4.0
-        self.assertAlmostEqual(ws[2][sum_col].value, -4.0, places=5)
+        mean_col = headers.index("Mean")
+        # Fixture has one matching Grassland row with total=-2.0; unit=2 -> -4.0
+        self.assertAlmostEqual(ws[2][mean_col].value, -4.0, places=5)
+        self.assertNotIn("Sum Total", headers)
 
     def test_compile_scenarios_access_forbidden_non_staff(self):
         regular_user = CustomUser.objects.create_user(
@@ -1193,7 +1185,7 @@ class HtmxScenarioPrefixTest(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Results")
-        self.assertContains(response, "Count")
+        self.assertContains(response, "Records:")
 
     def test_htmx_run_scenario_no_changes(self):
         self.client.login(email="staff@example.com", password="testpass123")
@@ -1369,9 +1361,10 @@ class HtmxRunScenarioContextTest(TestCase):
                 "scenario-0-change-0-from_value": "Non-Degraded",
                 "scenario-0-change-0-to_value": "Improved Grassland",
                 "scenario-0-change-0-unit": "1",
-                # Gap change: no underlying ChangeRecord combination.
-                "scenario-0-change-1-module_type": "Grassland",
-                "scenario-0-change-1-field": "grassland_management_type",
+                # Gap change: no underlying ChangeRecord combination. Another
+                # module, since a scenario holds one change per module.
+                "scenario-0-change-1-module_type": "Livestock",
+                "scenario-0-change-1-field": "livestock_production_type",
                 "scenario-0-change-1-from_value": "DoesNotExist",
                 "scenario-0-change-1-to_value": "AlsoMissing",
                 "scenario-0-change-1-unit": "1",
@@ -1395,3 +1388,44 @@ class HtmxRunScenarioContextTest(TestCase):
         self.assertEqual(len(payload["gaps"]), 1)
         self.assertEqual(payload["gaps"][0]["from_value"], "DoesNotExist")
         self.assertEqual(payload["gaps"][0]["to_value"], "AlsoMissing")
+        # A partial sum would understate the scenario: no headline, flagged instead.
+        self.assertTrue(payload["statistics"]["incomplete"])
+        self.assertIsNone(payload["statistics"]["mean"])
+        self.assertIn("scenario total is not computed", body)
+
+    def test_invalid_unit_shows_error_instead_of_defaulting(self):
+        import json, html
+        response = self.client.post(
+            "/api/admin-scripts/compile-scenarios/htmx/run-scenario/",
+            {
+                "scenario_index": "0",
+                "scenario-0-scenario_name": "Typo",
+                "scenario-0-category": "",
+                "scenario-0-change-0-module_type": "Grassland",
+                "scenario-0-change-0-field": "grassland_management_type",
+                "scenario-0-change-0-from_value": "Non-Degraded",
+                "scenario-0-change-0-to_value": "Improved Grassland",
+                "scenario-0-change-0-unit": "-100",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode("utf-8")
+        self.assertIn("Invalid unit", body)
+        marker = "data-scenario-result='"
+        start = body.index(marker) + len(marker)
+        payload = json.loads(html.unescape(body[start:body.index("'", start)]))
+        self.assertIn("Invalid unit", payload["error"])
+        self.assertEqual(payload["statistics"]["count"], 0)
+
+    def test_export_rejects_invalid_unit(self):
+        response = self.client.post("/api/admin-scripts/compile-scenarios/export/", {
+            "scenario-0-scenario_name": "Typo",
+            "scenario-0-category": "",
+            "scenario-0-change-0-module_type": "Grassland",
+            "scenario-0-change-0-field": "grassland_management_type",
+            "scenario-0-change-0-from_value": "Non-Degraded",
+            "scenario-0-change-0-to_value": "Improved Grassland",
+            "scenario-0-change-0-unit": "1,5",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Invalid unit", response.content)

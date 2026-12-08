@@ -9,7 +9,6 @@
 
     var THRESHOLDS = {
         SMALL_SAMPLE: 30,
-        WIDE_CI_RATIO: 0.5,
         OUTLIER_MIN_COUNT: 5,
         OUTLIER_RATIO: 0.05,
     };
@@ -198,15 +197,15 @@
         if (r.gaps && r.gaps.length > 0) return { level: "red", label: "No data", detail: r.gaps.length + " missing combination(s)." };
         var stats = r.statistics || {};
         if ((stats.count || 0) === 0) return { level: "red", label: "No matching records", detail: "n = 0" };
+        if (stats.incomplete) return { level: "red", label: "Incomplete", detail: "A change matches no records." };
         if (slot.stale) return { level: "amber", label: "Stale", detail: "Edited since last run." };
-        if (stats.count < THRESHOLDS.SMALL_SAMPLE) {
-            return { level: "amber", label: "Small sample", detail: "n = " + stats.count };
+        // Each change has its own sample; the thinnest one limits the scenario.
+        var minN = Math.min.apply(null, (stats.per_change || []).map(function (pc) { return pc.count; }));
+        if (minN < THRESHOLDS.SMALL_SAMPLE) {
+            return { level: "amber", label: "Small sample", detail: "smallest change n = " + minN };
         }
-        if (stats.mean !== null && Math.abs(stats.mean) > 1e-9 && stats.ci_95 !== null) {
-            var ratio = (2 * stats.ci_95) / Math.abs(stats.mean);
-            if (ratio > THRESHOLDS.WIDE_CI_RATIO) {
-                return { level: "amber", label: "Wide CI", detail: "2*ci_95/|mean| = " + ratio.toFixed(2) };
-            }
+        if (stats.p5 !== null && stats.p95 !== null && stats.p5 < 0 && stats.p95 > 0) {
+            return { level: "amber", label: "Sign uncertain", detail: "P5-P95 range crosses zero: may be a source or a sink." };
         }
         var outliers = (stats.outliers_low || 0) + (stats.outliers_high || 0);
         var outlierFloor = Math.max(THRESHOLDS.OUTLIER_MIN_COUNT, THRESHOLDS.OUTLIER_RATIO * stats.count);
@@ -227,7 +226,7 @@
         var pieces = [];
         if (s.count !== undefined) pieces.push("n=" + s.count);
         if (s.mean !== null && s.mean !== undefined) pieces.push("mean=" + Number(s.mean).toFixed(4));
-        if (s.ci_95 !== null && s.ci_95 !== undefined) pieces.push("ci_95=±" + Number(s.ci_95).toFixed(4));
+        if (s.p5 !== null && s.p5 !== undefined) pieces.push("P5-P95=" + Number(s.p5).toFixed(4) + " to " + Number(s.p95).toFixed(4));
         var outliers = (s.outliers_low || 0) + (s.outliers_high || 0);
         if (outliers) pieces.push("outliers=" + outliers);
         return pieces.join(", ");
@@ -311,8 +310,7 @@
         });
         var data = renderable.map(function (idx) {
             var s = window.scenarioResults[idx].result.statistics;
-            var ci = s.ci_95 || 0;
-            return { y: s.mean, yMin: s.mean - ci, yMax: s.mean + ci };
+            return { y: s.mean, yMin: s.p5, yMax: s.p95 };
         });
         var colors = renderable.map(function (idx) { return colorForScenario(idx); });
 
@@ -342,8 +340,8 @@
                                 var s = window.scenarioResults[renderable[ctx.dataIndex]].result.statistics;
                                 return [
                                     "mean: " + Number(d.y).toFixed(4),
-                                    "CI 95%: ±" + Number(s.ci_95 || 0).toFixed(4),
-                                    "n: " + s.count,
+                                    "P5-P95: " + Number(s.p5).toFixed(4) + " to " + Number(s.p95).toFixed(4),
+                                    "records: " + s.count,
                                 ];
                             },
                         },
@@ -479,7 +477,7 @@
                 data: renderable.map(function (idx) {
                     var pc = window.scenarioResults[idx].result.statistics.per_change;
                     var match = pc.find(function (e) { return e.label === label; });
-                    return match ? match.sum : 0;
+                    return match ? match.contribution : 0;
                 }),
             };
         });
@@ -530,16 +528,11 @@
         mount.classList.remove("hidden");
 
         var columns = [
-            { key: "count",     label: "n",         places: 0 },
-            { key: "sum_total", label: "Sum",       places: 2 },
+            { key: "count",     label: "Records",   places: 0 },
             { key: "mean",      label: "Mean",      places: 4 },
             { key: "median",    label: "Median",    places: 4 },
-            { key: "std",       label: "Std",       places: 4 },
-            { key: "min",       label: "Min",       places: 4 },
-            { key: "max",       label: "Max",       places: 4 },
-            { key: "q1",        label: "Q1",        places: 4 },
-            { key: "q3",        label: "Q3",        places: 4 },
-            { key: "ci_95",     label: "CI 95%",    places: 4 },
+            { key: "p5",        label: "P5",        places: 4 },
+            { key: "p95",       label: "P95",       places: 4 },
         ];
 
         var thead = "<thead><tr class=\"text-left text-xs text-gray-500 border-b\">"

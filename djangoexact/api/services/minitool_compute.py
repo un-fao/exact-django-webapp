@@ -121,6 +121,7 @@ def compute_module_slice(
     max_workers: int | None = None,
     save_results: bool = True,
     progress_callback=None,
+    coverage: dict | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Compute permutations for a single module type.
 
@@ -145,6 +146,9 @@ def compute_module_slice(
         Maximum number of worker processes.  ``None`` = auto.
     save_results:
         If ``True``, saves results via ``DataManager`` (CSV to GCP/local).
+    coverage:
+        Optional dict, filled with how much of the permutation grid was run
+        (possible, with_effect, no_effect, errors, no_reference_data, capped).
 
     Returns
     -------
@@ -160,6 +164,7 @@ def compute_module_slice(
             save_results=save_results,
             progress_callback=progress_callback,
             max_rows=max_rows,
+            coverage=coverage,
         )
 
     from api.minitool import (
@@ -217,6 +222,8 @@ def compute_module_slice(
         progress_callback=progress_callback,
         paired_keys=paired_keys,
     )
+    if coverage is not None:
+        coverage.update(getattr(permutation_computer, "last_coverage", {}))  # unset after Ctrl-C
 
     if save_results and (data or errors):
         data_manager = DataManager()

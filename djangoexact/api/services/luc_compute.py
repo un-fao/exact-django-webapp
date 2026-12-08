@@ -207,6 +207,7 @@ def _compute_luc_slice(
     save_results: bool = True,
     progress_callback=None,
     max_rows: int | None = None,
+    coverage: dict | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Iterate concrete LUC combinations and run LandUseChangeCalculator.
 
@@ -231,6 +232,7 @@ def _compute_luc_slice(
     errors: list[dict] = []
 
     combos = list(iterate_concrete_combos(start_spec, w_spec))
+    possible = len(combos)
     if max_rows is not None:
         combos = combos[:max_rows]
     total = len(combos)
@@ -260,6 +262,13 @@ def _compute_luc_slice(
                 transaction.set_rollback(True)
         if progress_callback and total:
             progress_callback(int(100 * (i + 1) / total))
+
+    if coverage is not None:
+        no_effect = sum(1 for d in data if d["total"] == 0)
+        coverage.update(
+            possible=possible, with_effect=len(data) - no_effect, no_effect=no_effect,
+            errors=len(errors), no_reference_data=0, capped=total < possible,
+        )
 
     if save_results and data:
         from api.minitool import DataManager
