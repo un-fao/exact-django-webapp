@@ -5,6 +5,7 @@ period or country per permutation turned noise into "spread"), a capped run
 must cover every axis, and a recompute must update rows in place.
 """
 import itertools
+from collections import Counter
 
 from django.db.models import Count
 from django.test import SimpleTestCase, TestCase
@@ -31,6 +32,27 @@ class SpreadProductTest(SimpleTestCase):
         prefix = list(itertools.islice(PermutationComputer._spread_product(self.AXES, stop_at=100), 100))
         for axis, values in enumerate(self.AXES):
             self.assertEqual({c[axis] for c in prefix}, set(values), f"axis {axis}")
+
+    def test_capped_order_is_reproducible(self):
+        # A rerun must compute the same sample so its rows update in place.
+        run = lambda: list(PermutationComputer._spread_product(self.AXES, stop_at=100))  # noqa: E731
+        self.assertEqual(run(), run())
+
+    def test_grid_just_over_the_cap_is_balanced(self):
+        # The coprime stride this replaced was plain lexicographic order for
+        # grids under twice the cap, so the leading axis got one value only.
+        axes = [list(range(4)), list(range(300))]  # 1,200 combinations, cap 1,000
+        prefix = list(itertools.islice(PermutationComputer._spread_product(axes, stop_at=1000), 1000))
+        counts = Counter(c[0] for c in prefix)
+        self.assertEqual(set(counts), {0, 1, 2, 3})
+        for value, n in counts.items():
+            self.assertAlmostEqual(n, 250, delta=40, msg=f"value {value}")
+
+    def test_under_the_cap_order_is_lexicographic(self):
+        self.assertEqual(
+            list(PermutationComputer._spread_product(self.AXES, stop_at=10_000)),
+            list(itertools.product(*self.AXES)),
+        )
 
 
 class ChangeRecordImportUpsertTest(TestCase):
