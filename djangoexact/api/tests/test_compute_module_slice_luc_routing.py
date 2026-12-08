@@ -23,6 +23,7 @@ class ComputeModuleSliceLucRoutingTest(SimpleTestCase):
                 save_results=False,
                 progress_callback=None,
                 max_rows=10000,
+                coverage=None,
             )
             self.assertEqual(data, [{"ok": 1}])
             self.assertEqual(errors, [])

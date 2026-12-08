@@ -70,10 +70,11 @@ def _coerce_scalar(value: Any) -> Any:
 def _build_csv_row_data(record: dict) -> dict:
     """Build the ``csv_row_data`` JSON blob for a record.
 
-    ``analyze_changes`` stores the *full* CSV row. We do the same here
-    using the raw input dict, after coercing values for JSON safety.
+    The raw input row, coerced for JSON safety, minus ``total``: the blob is
+    part of ChangeRecord's unique key, and an output inside the key made every
+    recompute insert a new row instead of updating ``total`` in place.
     """
-    return {key: _coerce_scalar(value) for key, value in record.items()}
+    return {key: _coerce_scalar(value) for key, value in record.items() if key != "total"}
 
 
 def _identify_filter_columns(data: list[dict]) -> list[str]:

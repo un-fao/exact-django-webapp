@@ -4,21 +4,103 @@
     {% if statistics %}
         {% if statistics.count > 0 %}
         <div class="bg-white border border-gray-200 rounded-lg p-5 mt-4">
-            <h3 class="text-md font-semibold text-gray-900 mb-3">Results</h3>
-            <div class="grid grid-cols-3 gap-4 text-sm">
-                <div><span class="text-gray-500">Count:</span> <span class="font-medium">{{ statistics.count }}</span></div>
-                <div><span class="text-gray-500">Mean:</span> <span class="font-medium">{{ statistics.mean|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Median:</span> <span class="font-medium">{{ statistics.median|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Std Dev:</span> <span class="font-medium">{{ statistics.std|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Min:</span> <span class="font-medium">{{ statistics.min|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Max:</span> <span class="font-medium">{{ statistics.max|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Q1:</span> <span class="font-medium">{{ statistics.q1|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Q3:</span> <span class="font-medium">{{ statistics.q3|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">IQR:</span> <span class="font-medium">{{ statistics.iqr|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">CI 95%:</span> <span class="font-medium">{{ statistics.ci_95|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">CI 99%:</span> <span class="font-medium">{{ statistics.ci_99|floatformat:4 }}</span></div>
-                <div><span class="text-gray-500">Sum Total:</span> <span class="font-medium">{{ statistics.sum_total|floatformat:4 }}</span></div>
+            <h3 class="text-md font-semibold text-gray-900 mb-1">Results</h3>
+            {% if statistics.incomplete %}
+            <p class="text-sm text-amber-700 mb-3">At least one change matches no records, so the scenario total is not computed. Its per-change results are below.</p>
+            {% else %}
+            <div class="grid grid-cols-4 gap-4 text-sm">
+                <div><span class="text-gray-500">Mean:</span> <span class="font-medium">{{ statistics.mean|floatformat:4 }}</span>
+                    <div class="text-xs text-gray-500">{{ statistics.per_year.mean|floatformat:4 }} / year</div></div>
+                <div><span class="text-gray-500">Median:</span> <span class="font-medium">{{ statistics.median|floatformat:4 }}</span>
+                    <div class="text-xs text-gray-500">{{ statistics.per_year.median|floatformat:4 }} / year</div></div>
+                <div><span class="text-gray-500">Range across situations (P5&ndash;P95):</span> <span class="font-medium">{{ statistics.p5|floatformat:4 }} &ndash; {{ statistics.p95|floatformat:4 }}</span>
+                    <div class="text-xs text-gray-500">{{ statistics.per_year.p5|floatformat:4 }} &ndash; {{ statistics.per_year.p95|floatformat:4 }} / year</div></div>
+                <div><span class="text-gray-500">Records:</span> <span class="font-medium">{{ statistics.count }}</span></div>
             </div>
+            <details class="mt-3 text-sm">
+                <summary class="cursor-pointer text-xs text-gray-500">More statistics</summary>
+                <div class="grid grid-cols-4 gap-4 mt-2">
+                    <div><span class="text-gray-500">Std Dev:</span> <span class="font-medium">{{ statistics.std|floatformat:4|default:"n/a" }}</span></div>
+                    <div><span class="text-gray-500">IQR:</span> <span class="font-medium">{{ statistics.iqr|floatformat:4 }}</span></div>
+                    <div><span class="text-gray-500">Q1:</span> <span class="font-medium">{{ statistics.q1|floatformat:4 }}</span></div>
+                    <div><span class="text-gray-500">Q3:</span> <span class="font-medium">{{ statistics.q3|floatformat:4 }}</span></div>
+                    <div><span class="text-gray-500">Min:</span> <span class="font-medium">{{ statistics.min|floatformat:4 }}</span></div>
+                    <div><span class="text-gray-500">Max:</span> <span class="font-medium">{{ statistics.max|floatformat:4 }}</span></div>
+                    <div><span class="text-gray-500">Outliers:</span> <span class="font-medium">{{ statistics.outliers_low }} low, {{ statistics.outliers_high }} high</span></div>
+                </div>
+            </details>
+            <p class="text-xs text-gray-500 mt-3">Scenario total = sum over changes of units &times; result per unit. The range assumes the changes move together.</p>
+            {% endif %}
+            <p class="text-xs text-gray-500 mt-1">{{ statistics.assumptions }} P5&ndash;P95 is the spread across the computed contexts, not an uncertainty range.</p>
+            <table class="min-w-full text-sm mt-4">
+                <thead><tr class="text-left text-xs text-gray-500 border-b">
+                    <th class="py-2 pr-3">Change</th>
+                    <th class="py-2 px-3 text-right">Records</th>
+                    <th class="py-2 px-3 text-right">Mean per unit</th>
+                    <th class="py-2 px-3 text-right">Median per unit</th>
+                    <th class="py-2 px-3 text-right">P5 &ndash; P95 per unit</th>
+                    <th class="py-2 px-3 text-right">Reduces emissions in</th>
+                    <th class="py-2 px-3 text-right">Units</th>
+                    <th class="py-2 pl-3 text-right">Contribution</th>
+                </tr></thead>
+                <tbody>
+                {% for pc in statistics.per_change %}
+                <tr class="border-b last:border-b-0">
+                    <td class="py-2 pr-3">{{ pc.label }}</td>
+                    <td class="py-2 px-3 text-right">{{ pc.count }}{% if pc.coverage %}<div class="text-xs text-gray-500" title="Contexts with an effect, of all contexts in the grid; the rest had no effect, failed, lack reference data or were not run">of {{ pc.coverage.possible }}{% if pc.coverage.capped %} (capped){% endif %}</div>{% endif %}</td>
+                    <td class="py-2 px-3 text-right">{{ pc.mean|floatformat:4|default:"n/a" }}{% if pc.count %}<div class="text-xs text-gray-500">{{ pc.mean_per_year|floatformat:4 }} / year</div>{% endif %}</td>
+                    <td class="py-2 px-3 text-right">{{ pc.median|floatformat:4|default:"n/a" }}</td>
+                    <td class="py-2 px-3 text-right">{% if pc.count %}{{ pc.p5|floatformat:4 }} &ndash; {{ pc.p95|floatformat:4 }}{% else %}n/a{% endif %}</td>
+                    <td class="py-2 px-3 text-right">{% if pc.count %}{% widthratio pc.share_reducing 1 100 %}% of contexts{% else %}n/a{% endif %}</td>
+                    <td class="py-2 px-3 text-right">{{ pc.unit|floatformat:"-4" }}</td>
+                    <td class="py-2 pl-3 text-right">{{ pc.contribution|floatformat:4|default:"n/a" }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% for pc in statistics.per_change %}{% if pc.count %}
+            <details class="mt-3 text-sm border border-gray-200 rounded p-3">
+                <summary class="cursor-pointer font-medium text-gray-700">Where it matters: {{ pc.label }}</summary>
+                {% if pc.coverage %}
+                <p class="text-xs text-gray-500 mt-2">Last run: {{ pc.coverage.with_effect }} contexts with an effect, {{ pc.coverage.no_effect }} with none, {{ pc.coverage.errors }} failed, {{ pc.coverage.no_reference_data }} without reference data, out of {{ pc.coverage.possible }}{% if pc.coverage.capped %}; capped before the end of the grid{% endif %}.</p>
+                {% endif %}
+                {% if pc.drivers %}
+                <h4 class="text-xs font-semibold text-gray-600 mt-3">What moves the result most (mean per unit by input value)</h4>
+                <table class="min-w-full text-xs mt-1">
+                    <thead><tr class="text-left text-gray-500 border-b">
+                        <th class="py-1 pr-3">Input</th><th class="py-1 px-3 text-right">Gap</th>
+                        <th class="py-1 px-3">Lowest</th><th class="py-1 pl-3">Highest</th>
+                    </tr></thead>
+                    <tbody>{% for d in pc.drivers %}
+                    <tr class="border-b last:border-b-0">
+                        <td class="py-1 pr-3">{{ d.input }}</td>
+                        <td class="py-1 px-3 text-right">{{ d.spread|floatformat:4 }}</td>
+                        <td class="py-1 px-3">{{ d.lowest }} ({{ d.lowest_mean|floatformat:4 }})</td>
+                        <td class="py-1 pl-3">{{ d.highest }} ({{ d.highest_mean|floatformat:4 }})</td>
+                    </tr>{% endfor %}</tbody>
+                </table>
+                {% endif %}
+                {% for breakdown in pc.breakdowns %}
+                <h4 class="text-xs font-semibold text-gray-600 mt-3">{{ breakdown.title }}</h4>
+                <table class="min-w-full text-xs mt-1">
+                    <thead><tr class="text-left text-gray-500 border-b">
+                        <th class="py-1 pr-3">Group</th><th class="py-1 px-3 text-right">Records</th>
+                        <th class="py-1 px-3 text-right">Mean</th><th class="py-1 px-3 text-right">Median</th>
+                        <th class="py-1 px-3 text-right">P5 &ndash; P95</th><th class="py-1 pl-3 text-right">Reduces in</th>
+                    </tr></thead>
+                    <tbody>{% for g in breakdown.groups %}
+                    <tr class="border-b last:border-b-0">
+                        <td class="py-1 pr-3">{{ g.group }}</td>
+                        <td class="py-1 px-3 text-right">{{ g.count }}</td>
+                        <td class="py-1 px-3 text-right">{{ g.mean|floatformat:4 }}</td>
+                        <td class="py-1 px-3 text-right">{{ g.median|floatformat:4 }}</td>
+                        <td class="py-1 px-3 text-right">{{ g.p5|floatformat:4 }} &ndash; {{ g.p95|floatformat:4 }}</td>
+                        <td class="py-1 pl-3 text-right">{% widthratio g.share_reducing 1 100 %}%</td>
+                    </tr>{% endfor %}</tbody>
+                </table>
+                {% endfor %}
+            </details>
+            {% endif %}{% endfor %}
         </div>
         {% else %}
         <div class="bg-white border border-gray-200 rounded-lg p-5 mt-4">

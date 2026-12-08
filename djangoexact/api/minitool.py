@@ -739,7 +739,7 @@ class ModuleProcessor(ABC):
     def create_project(self, climate: Any, moisture: Any, soil_type: Any, region: Any, factories: Any) -> Any:
         """Helper method to create a project with proper country selection"""
         # Get a random country from the region, with fallback
-        country = region.countries.filter(ipcc_region__isnull=False).order_by("?").first()
+        country = region.countries.filter(ipcc_region__isnull=False).order_by("pk").first()
         if not country:
             # Skip this combination if no country is available
             raise ValueError(f"No countries found for region: {region}")
@@ -826,7 +826,7 @@ class GrasslandProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.GrasslandFactory.build(
@@ -871,7 +871,7 @@ class LivestockProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.LivestockFactory.build(
@@ -910,7 +910,7 @@ class AnnualCroplandProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.AnnualCroplandFactory.build(
@@ -953,7 +953,7 @@ class FloodedRiceProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         # FloodedRiceFactory does not default land_use_type, and the
@@ -1005,7 +1005,7 @@ class PerennialCroplandProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
             implementation_years=0,
             start_year_of_activities=2025,
             last_year_of_accounting=2026,
@@ -1053,7 +1053,7 @@ class ForestManagementProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.ForestManagementFactory.build(
@@ -1090,7 +1090,7 @@ class SmallFisheryProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.SmallFisheryFactory.build(
@@ -1126,7 +1126,7 @@ class LargeFisheryProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.LargeFisheryFactory.build(
@@ -1174,7 +1174,7 @@ class CoastalWetlandProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.CoastalWetlandFactory.build(
@@ -1218,7 +1218,7 @@ class WaterbodyProcessor(ModuleProcessor):
             climate=climate,
             moisture=moisture,
             soil_type=soil_type,
-            country=region.countries.filter(ipcc_region__isnull=False).order_by("?").first(),
+            country=region.countries.filter(ipcc_region__isnull=False).order_by("pk").first(),
         )
         a = factories.ActivityFactory.build(project=p)
         module = factories.WaterbodyFactory.build(
@@ -1264,7 +1264,7 @@ def _build_project_activity(combination, factories):
     # "Could not find TAM (START) for ..., None" cascade. The companion
     # filter at PermutationComputer-region level removes regions that have
     # zero such countries, so this pick should always succeed.
-    country = region.countries.filter(ipcc_region__isnull=False).order_by("?").first()
+    country = region.countries.filter(ipcc_region__isnull=False).order_by("pk").first()
     project = factories.ProjectFactory.build(
         climate=climate,
         moisture=moisture,
@@ -1996,9 +1996,33 @@ class PermutationComputer:
         from django.db import connections
         connections.close_all()
 
-    def chunked_product(self, *iterables, chunk_size: int = 1000):
+    @staticmethod
+    def _spread_product(iterables, stop_at: Optional[int] = None):
+        """Yield every combination of ``itertools.product(*iterables)`` exactly once.
+
+        Lexicographic order made a ``stop_at`` cap keep only the first values of
+        the leading axes. Walking the index space with a stride coprime to its
+        size still visits each combination once, but any prefix is spread over
+        all axes. Without a cap the stride is 1: plain lexicographic order.
+        """
+        import math
+
+        sizes = [len(items) for items in iterables]
+        total = math.prod(sizes)
+        step = max(1, total // stop_at) if stop_at else 1
+        while math.gcd(step, total) > 1:
+            step += 1
+        for k in range(total):
+            idx = k * step % total
+            combo = []
+            for size, items in zip(reversed(sizes), reversed(iterables)):
+                idx, r = divmod(idx, size)
+                combo.append(items[r])
+            yield tuple(reversed(combo))
+
+    def chunked_product(self, *iterables, chunk_size: int = 1000, stop_at: Optional[int] = None):
         """Yield chunks of Cartesian product"""
-        it = itertools.product(*iterables)
+        it = self._spread_product(iterables, stop_at)
         while True:
             chunk = list(itertools.islice(it, chunk_size))
             if not chunk:
@@ -2389,9 +2413,9 @@ class PermutationComputer:
 
         return None
 
-    def _chunked_constrained_product(self, *iterables, chunk_size: int = 1000):
+    def _chunked_constrained_product(self, *iterables, chunk_size: int = 1000, stop_at: Optional[int] = None):
         """Yield chunks of Cartesian product with ``_PairedValues`` flattening."""
-        it = itertools.product(*iterables)
+        it = self._spread_product(iterables, stop_at)
         while True:
             raw_chunk = list(itertools.islice(it, chunk_size))
             if not raw_chunk:
@@ -2517,6 +2541,8 @@ class PermutationComputer:
 
         data = []
         errors_data = []
+        no_reference_data = no_effect = 0
+        stopped_early = False
 
         try:
             # Use more workers for better CPU utilization
@@ -2549,11 +2575,10 @@ class PermutationComputer:
                 logger.info(f"Using chunk size: {optimal_chunk_size}")
 
                 if use_constrained:
-                    chunk_iter = self._chunked_constrained_product(*iterables, chunk_size=optimal_chunk_size)
+                    chunk_iter = self._chunked_constrained_product(*iterables, chunk_size=optimal_chunk_size, stop_at=stop_at)
                 else:
-                    chunk_iter = self.chunked_product(*iterables, chunk_size=optimal_chunk_size)
+                    chunk_iter = self.chunked_product(*iterables, chunk_size=optimal_chunk_size, stop_at=stop_at)
 
-                stopped_early = False
                 for chunk in chunk_iter:
                     if stopped_early:
                         # Executor is already shut down — submitting more
@@ -2567,7 +2592,9 @@ class PermutationComputer:
                     # silently so the runner spends its budget on permutations
                     # that can actually compute.
                     if combination_validator is not None:
+                        before = len(chunk)
                         chunk = [c for c in chunk if combination_validator(c)]
+                        no_reference_data += before - len(chunk)
                         if not chunk:
                             continue
 
@@ -2594,6 +2621,8 @@ class PermutationComputer:
                             if result.data.get("total", 0) != 0:
                                 data.append(result.data)
                                 pbar.set_postfix({"success": len(data), "errors": len(errors_data)})
+                            else:
+                                no_effect += 1
                         else:
                             errors_data.append(result.error)
                             pbar.set_postfix({"success": len(data), "errors": len(errors_data)})
@@ -2623,6 +2652,17 @@ class PermutationComputer:
             except Exception:
                 pass
             return data, errors_data
+
+        # How much of the grid this run covered; the scenario builder shows it
+        # next to each change so a capped run reads as a sample, not the full set.
+        self.last_coverage = {
+            "possible": total,
+            "with_effect": len(data),
+            "no_effect": no_effect,
+            "errors": len(errors_data),
+            "no_reference_data": no_reference_data,
+            "capped": stopped_early,
+        }
 
         if not data:
             logger.warning(f"No data for {model.__name__}!")

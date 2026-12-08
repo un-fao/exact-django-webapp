@@ -92,6 +92,7 @@ class Command(BaseCommand):
             from admin_scripts.models import ComputationJob
             ComputationJob.objects.filter(pk=job.pk).update(progress=pct)
 
+        coverage = {}
         data, errors = compute_module_slice(
             module_type=job.module_type,
             attribute=job.attribute,
@@ -102,7 +103,13 @@ class Command(BaseCommand):
             max_workers=None,
             save_results=True,
             progress_callback=_update_progress,
+            coverage=coverage,
         )
+        # The fork-based pool can leave the connection stale, as in _update_progress.
+        from django.db import connection
+        if connection.connection and not connection.is_usable():
+            connection.close()
+        ComputationJob.objects.filter(pk=job.pk).update(coverage=coverage)
 
         self.stdout.write(
             f"  Results: {len(data)} successful, {len(errors)} errors"
