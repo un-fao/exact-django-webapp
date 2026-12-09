@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from djangoexact import __version__ as APP_VERSION
 from math_model.no_time_dependency_final.ghg_emissions_classes import BreakdownTypes
+from math_model.no_time_dependency_final.ghg_inventory_class import has_non_co2_stock, inventory_breakdown
 
 log = logging.getLogger("console")
 
@@ -276,15 +277,37 @@ def module_results(module, aggregate_by: BreakdownTypes, use_cache: bool = True)
     """
     frozen = frozen_result(module)
     if frozen is not None:
-        return frozen.results(aggregate_by), frozen
+        results = frozen.results(aggregate_by)
+        return _with_inventory_kind(results, aggregate_by, frozen.results_by_activity_by_gas), frozen
 
     results = module.get_cached_results(by=aggregate_by) if use_cache else None
+    if results is not None:
+        results = _with_inventory_kind(results, aggregate_by, module.cached_results_by_activity_by_gas, live=True)
     if results is None:
         log.debug(f"Cache is invalid. Calculating results for module {module.pk}")
         computed = compute_module_results(module)
         module.cache_results(computed["total"], computed["by_activity"], computed["by_gas"], computed["by_activity_by_gas"])
         results = computed[_BREAKDOWN_KEYS[aggregate_by]]
     return results, None
+
+
+def _with_inventory_kind(results, by: BreakdownTypes, by_activity_by_gas, live: bool = False):
+    """Results whose inventory rows all carry "kind", or None when a live cache must be recalculated.
+
+    Caches and frozen snapshots written before rows had "kind" are filled at read time, from the
+    by_activity_by_gas rows (which keep "activity") when the rows asked for are aggregated by gas or
+    activity. Nothing stored is rewritten. A live cache still holding the forest-management soil stock
+    under N2O is recalculated; frozen snapshots keep the numbers they were finalized with.
+    """
+    inventory = results.get("inventory") if isinstance(results, dict) else None
+    if not isinstance(inventory, list):
+        return results
+    rows = inventory if by == BreakdownTypes.ACTIVITY_GAS else (by_activity_by_gas or {}).get("inventory")
+    if live and (rows is None or has_non_co2_stock(rows)):
+        return None
+    if rows is None or all("kind" in row for row in inventory):
+        return results
+    return {**results, "inventory": inventory_breakdown(rows, by)}
 
 
 def _history_payload(module, finalized_at):
