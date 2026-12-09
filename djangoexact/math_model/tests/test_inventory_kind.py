@@ -2,6 +2,7 @@
 
 from math_model.no_time_dependency_final.ghg_emissions_classes import ActivityTypes, BreakdownTypes, GasTypes
 from math_model.no_time_dependency_final.ghg_inventory_class import STOCK_ACTIVITIES, Inventory, InventoryPerGasPerActivity, inventory_breakdown, inventory_kind
+from math_model.tests.test_forest_rotation import afforestation_with_rotation
 
 
 def sample_inventory():
@@ -62,3 +63,8 @@ def test_rows_cached_without_kind_regroup_like_a_fresh_inventory():
         if by != BreakdownTypes.INVENTORY:
             assert inventory_breakdown(legacy, by) == inventory.breakdown(by)
 
+
+def test_forest_management_soil_stock_is_co2():
+    forest = afforestation_with_rotation()
+    soil = [row for row in forest.inventory.emissions_by_sector_by_gas if row.activity == ActivityTypes.SOIL_CO2_CHANGE]
+    assert [row.gas_type for row in soil] == [GasTypes.CO2]
