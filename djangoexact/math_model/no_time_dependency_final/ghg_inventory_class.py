@@ -40,6 +40,11 @@ def has_non_co2_stock(rows) -> bool:
     return any(inventory_kind(r.get("activity")) == "stock" and (r.get("gas_type") or {}).get("name") != "CO2" for r in rows)
 
 
+def has_stock_as_som(rows) -> bool:
+    """True for to_dict() rows written by the flooded-rice bug that filed the soil stock as SOM: every module's SOM row is 0."""
+    return any(r.get("activity") == ActivityTypes.SOM.value and r.get("value") for r in rows)
+
+
 def _group(rows, field):
     totals = defaultdict(float)
     for row in rows:

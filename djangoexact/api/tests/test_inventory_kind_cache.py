@@ -122,6 +122,16 @@ class ReportCacheInventoryTestCase(unittest.TestCase):
         module.cached_results_by_activity_by_gas["inventory"] = LEGACY_ROWS
         self.assertIsNotNone(load_emissions_from_cache(module))
 
+    def test_report_cache_with_rice_soil_stock_under_som_is_recalculated(self):
+        module = mock.Mock()
+        module.project.is_finalized = False
+        module.is_cached_results_valid.return_value = True
+        som = {"activity": "Soil Organic Matter", "gas_type": {"name": "N2O"}, "value": 5000.0}
+        module.cached_results_by_activity_by_gas = {"balance": [], "total_w": [], "total_wo": [], "inventory": [som]}
+        self.assertIsNone(load_emissions_from_cache(module))
+        som["value"] = 0
+        self.assertIsNotNone(load_emissions_from_cache(module))
+
 
 if __name__ == "__main__":
     unittest.main()
