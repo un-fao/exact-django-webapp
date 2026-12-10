@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from api.inventory_labels import inventory_label
+from math_model.no_time_dependency_final.ghg_inventory_class import has_non_co2_stock, has_stock_as_som
 from .data_types import InventoryItem
 
 # Bumped whenever a fix changes the inventory a module contributes, so that
@@ -129,6 +130,10 @@ def load_emissions_from_cache(module) -> CacheResult | None:
     ):
         # Written before the inventory roll-up fix, so its "inventory" key is an
         # empty list. Recalculate rather than serve rows that are known missing.
+        return None
+    inventory = cached.get("inventory") or []
+    if has_non_co2_stock(inventory) or has_stock_as_som(inventory):
+        # Soil stock cached under N2O (forest management) or as SOM (flooded rice) before the fixes: recalculate.
         return None
     return _cache_result(cached, module.cached_units_breakdown)
 
