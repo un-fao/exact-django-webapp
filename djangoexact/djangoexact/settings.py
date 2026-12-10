@@ -182,6 +182,8 @@ if os.getenv("GAE_APPLICATION", None):
             },
             "CONN_MAX_AGE": 0,  # Close connections immediately after use
             "ATOMIC_REQUESTS": False,  # Disable automatic transactions
+            # Cloud SQL managed pooling runs in transaction mode: a named cursor's FETCH can hit another backend.
+            "DISABLE_SERVER_SIDE_CURSORS": True,
         },
     }
 else:
@@ -210,6 +212,8 @@ else:
             "OPTIONS": _DB_OPTIONS,
             "CONN_MAX_AGE": 0,  # Close connections immediately after use
             "ATOMIC_REQUESTS": False,  # Disable automatic transactions
+            # Cloud SQL managed pooling runs in transaction mode: a named cursor's FETCH can hit another backend.
+            "DISABLE_SERVER_SIDE_CURSORS": True,
         },
     }
     if os.getenv("CI", "").lower() == "true":
