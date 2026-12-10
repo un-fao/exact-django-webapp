@@ -7,9 +7,11 @@ forest-management soil stock under N2O is recalculated instead. No database: mod
 
 import os
 import unittest
+from datetime import timedelta
 from unittest import mock
 
 import django
+from django.utils import timezone
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "djangoexact.settings")
 os.environ.setdefault("DJANGO_DEBUG", "True")
@@ -83,6 +85,31 @@ class ModuleResultsInventoryKindTestCase(unittest.TestCase):
         module = live_module(LEGACY, abg_rows=N2O_SOIL_ROWS)
         self.assertIs(self.results(module, BreakdownTypes.GAS), fresh)
         compute.assert_called_once_with(module)
+
+
+class FreezeProjectInventoryTestCase(unittest.TestCase):
+    """Finalizing reuses the live cache, except one still holding the forest-management soil stock under N2O."""
+
+    def frozen_inventory(self, cached_rows):
+        cached = {"inventory": cached_rows}
+        fresh = {"inventory": [{"activity": "Soil CO2 Change", "gas_type": {"name": "CO2"}, "kind": "stock", "value": 500.0}]}
+        now = timezone.now()
+        module = mock.Mock(last_modified=now - timedelta(days=1), last_cached_at=now, cached_units_breakdown={"w": [], "wo": []})
+        module.cached_results_total = module.cached_results_by_activity = module.cached_results_by_gas = module.cached_results_by_activity_by_gas = cached
+        with (
+            mock.patch.multiple(finalization, iter_result_modules=lambda project: [module], is_ready_for_results=lambda module: True, freeze_report_data=mock.Mock()),
+            mock.patch.object(finalization, "ContentType"),
+            mock.patch.object(finalization, "_models") as models,
+            mock.patch.object(finalization, "compute_module_results", return_value={"total": fresh, "by_activity": fresh, "by_gas": fresh, "by_activity_by_gas": fresh, "units": None}),
+        ):
+            finalization.freeze_project(mock.Mock())
+        return models.return_value.FinalizedModuleResult.call_args.kwargs["results_by_activity_by_gas"]["inventory"]
+
+    def test_soil_stock_under_n2o_is_recalculated_before_freezing(self):
+        self.assertEqual([row["gas_type"]["name"] for row in self.frozen_inventory(N2O_SOIL_ROWS)], ["CO2"])
+
+    def test_other_valid_caches_are_frozen_as_they_are(self):
+        self.assertEqual(self.frozen_inventory(LEGACY_ROWS), LEGACY_ROWS)
 
 
 class ReportCacheInventoryTestCase(unittest.TestCase):

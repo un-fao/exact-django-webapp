@@ -178,6 +178,8 @@ def freeze_project(project) -> int:
         if required is None:
             continue
         payload = _cache_payload(module)
+        if payload is not None and has_non_co2_stock(payload["by_activity_by_gas"].get("inventory") or []):
+            payload = None  # Forest-management soil stock cached under N2O before the gas fix: do not freeze it.
         if payload is not None and (payload["units"] is not None or not _needs_units(module)):
             rows.append(_row(project, project.finalized_at, module, payload, finalize, module.last_cached_at, None))
         else:
