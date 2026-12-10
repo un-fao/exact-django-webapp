@@ -29,12 +29,13 @@ ACCENT = "#2a78d6"
 UNIT = "tCO$_2$e"
 
 # Fixed slot per gas (validated all-pairs for CVD), so a gas keeps its color
-# whichever subset of gases a project has. A None label is translated at render time.
+# whichever subset of gases a project has. The same colors as the results page
+# (GAS_COLORS in the front end): keep the two in step. A None label is translated at render time.
 GAS_SERIES = (
-    ("CO$_2$", ("CO2",), "#2a78d6"),
-    ("CH$_4$", ("CH4",), "#eb6834"),
-    ("N$_2$O", ("N2O",), "#1baf7a"),
-    (None, ("CO", "DOC", "OTHER"), NEUTRAL),
+    ("CO$_2$", ("CO2",), "#5b93cc"),
+    ("CH$_4$", ("CH4",), "#e39a4f"),
+    ("N$_2$O", ("N2O",), "#6b3f94"),
+    (None, ("CO", "DOC", "OTHER"), "#6b6a64"),
 )
 
 _PREFERRED_FONTS = ("Liberation Sans", "Arial", "Helvetica")
