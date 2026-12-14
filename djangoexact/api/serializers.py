@@ -994,6 +994,7 @@ class ActivityBuilderSerializer(serializers.Serializer):
     module_types = serializers.PrimaryKeyRelatedField(queryset=ModuleType.objects.all(), many=True, required=False)
     change_rate = serializers.PrimaryKeyRelatedField(queryset=ChangeRate.objects.all(), many=False, required=False)
     activity_id = serializers.PrimaryKeyRelatedField(queryset=Activity.objects.all(), many=False, required=False)
+    conditionality = serializers.ChoiceField(choices=Activity.Conditionality.choices, required=False, allow_null=True)
 
     def validate(self, data):
         if data.get("activity_id", None):
@@ -1056,6 +1057,7 @@ class ActivityBuilderSerializer(serializers.Serializer):
             soil_type_t2=self.validated_data.get("soil_type_t2", None),
             start_year_t2=self.validated_data.get("start_year_t2", None),
             last_year_of_accounting_t2=self.validated_data.get("last_year_of_accounting_t2", None),
+            conditionality=self.validated_data.get("conditionality", None),
             owner=self.context["request"].user,
         )
 
@@ -1347,6 +1349,8 @@ class ActivityBuilderSerializer(serializers.Serializer):
             # roles are swapped.
             self.sanitize_input_entries()
 
+            if "conditionality" in self.validated_data:
+                self.instance.conditionality = self.validated_data["conditionality"]
             self.instance.save()
 
             return self.instance
