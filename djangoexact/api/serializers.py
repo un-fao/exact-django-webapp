@@ -2095,6 +2095,37 @@ class OrganicSoilWriteSerializer(LandModuleSeralizer):
             },
         }
 
+    AREA_FIELDS = ("drainage_area", "area_not_drained", "peat_area")
+    AREA_TOLERANCE = 1e-6
+
+    def _activity_area(self):
+        """The area the calculator splits (LUC or parent module area), or None where it does not apply."""
+        if self.instance.land_use_change_id:
+            return self.instance.land_use_change.area
+        try:
+            parent, parent_type = utils.find_organic_soil_parent_module(self.instance)
+        except ValueError:
+            return None
+        # Under a Forest Management parent the calculator uses no area at all.
+        return None if parent_type.class_name == "ForestManagement" else parent.area
+
+    def validate(self, data):
+        if self.instance:
+            area = self._activity_area()
+            if area is not None:
+                combined = self.merge_instance_data(data, instance=self.instance)
+                errors = {}
+                for scenario in ("start", "w", "wo"):
+                    total = sum(combined.get(f"{name}_{scenario}") or 0 for name in self.AREA_FIELDS)
+                    if total > area + self.AREA_TOLERANCE:
+                        errors[f"drainage_area_{scenario}"] = (
+                            f"Area under drainage, area not drained or rewetted and area of peat extraction add up to {total:g} ha, "
+                            f"more than the activity area ({area:g} ha)."
+                        )
+                if errors:
+                    raise serializers.ValidationError(errors)
+        return super().validate(data)
+
     def is_ready(self, data, mandatory_fields, instance=None):
         combined_data = self.merge_instance_data(data, instance=instance)
 
