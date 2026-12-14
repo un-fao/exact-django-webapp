@@ -18,6 +18,7 @@ from openpyxl.utils import get_column_letter
 
 from api.reports import scope_rows, scopes_sheet
 from api.reports.base import NotReadyError
+from api.reports.constants import WS_RESULTS_WITH, WS_RESULTS_WITHOUT
 from api.reports.scope_rows import (
     MODULE_LEVEL_ENTRY,
     ActivitySets,
@@ -191,8 +192,7 @@ class GridLossTests(SimpleTestCase):
         self.assertAlmostEqual(base_w.emissions + losses_w.emissions, emissions)
         self.assertAlmostEqual(base_w.removals + losses_w.removals, removals)
         self.assertAlmostEqual(losses_w.emissions / base_w.emissions, loss)
-        self.assertEqual((losses.rule.default, losses.rule.allowed, losses.rule.scope3_category),
-                         (Scope.SCOPE_3, (Scope.SCOPE_3,), 3))
+        self.assertEqual((losses.rule.default, losses.rule.allowed), (Scope.SCOPE_3, (Scope.SCOPE_3,)))
         self.assertEqual(losses.flux_label, f"{base.flux_label} (grid losses)")
 
     def test_electricity_is_split_into_consumption_and_losses(self):
@@ -289,7 +289,7 @@ class EntryCollectionTests(SimpleTestCase):
         report = SimpleNamespace(module=AnnualCropland())
         self.assertEqual(scope_rows._entry_sets(report), ())
 
-    def test_storage_entries_are_collected_with_the_value_chain_scope_3_category(self):
+    def test_storage_entries_are_collected_with_the_value_chain_rules(self):
         entry = StorageEntry()
         sets = {"total_w": [cached("Fuel", "CO2", [2, 2, 2]), cached("Storage", "CO2", [1, 1, 1])], "total_wo": []}
         report = SimpleNamespace(module=Storage([entry]), submodule_scenario_sets=lambda e, calculator: sets)
@@ -301,9 +301,11 @@ class EntryCollectionTests(SimpleTestCase):
         with patch.object(scope_rows.log, "warning") as warning:
             rows = build_scope_rows([ActivitySets(1, "A", (module,))], YEARS)
         fuel = next(r for r in rows if r.entry_label == "StorageEntry 1" and r.flux_label == "Fuel")
-        self.assertEqual((fuel.rule.default, fuel.rule.scope3_category), (Scope.SCOPE_1, 4))
+        self.assertEqual(fuel.rule.default, Scope.SCOPE_1)
+        self.assertIn("Third-party warehousing is Scope 3.", fuel.rule.note)
         residual = row_by(rows, MODULE_LEVEL_ENTRY)
         self.assertEqual((residual.flux_label, residual.gross[W].removals), ("Storage", -3))
+        self.assertEqual(residual.gas_label, scope_rows.REFRIGERANT_GAS_LABEL, "refrigerant leakage is not CO2")
         warning.assert_called_once()
 
     def test_other_infrastructure_gets_its_own_settlement_row_without_a_drift_warning(self):
@@ -333,6 +335,17 @@ class EntryCollectionTests(SimpleTestCase):
         warning.assert_not_called()
 
 
+class FluxLabelTests(SimpleTestCase):
+    def test_flux_labels_drop_the_crt_code(self):
+        for activity, label in (
+            ("Solid Waste Disposal", "Solid waste disposal"),
+            ("Flooded Land CH4", "Flooded land, reservoir CH4"),
+            ("Soil CO2 Change", "Soil Carbon stocks (SOC)"),
+        ):
+            with self.subTest(activity):
+                self.assertEqual(scope_rows._flux_label(AnnualCropland(), activity), label)
+
+
 def fake_result(activities: list[ActivitySets]) -> SimpleNamespace:
     """A ProjectResult stand-in whose module reports hand back the given sets."""
     def report(module: ModuleSets):
@@ -353,9 +366,9 @@ def fake_result(activities: list[ActivitySets]) -> SimpleNamespace:
     )
 
 
-def rendered(result) -> pxl.Workbook:
+def rendered(result, module_rows=None) -> pxl.Workbook:
     wb = pxl.Workbook()
-    write_scope_sheets(wb, result)
+    write_scope_sheets(wb, result, module_rows)
     buffer = BytesIO()
     wb.save(buffer)
     return pxl.load_workbook(BytesIO(buffer.getvalue()))
@@ -366,7 +379,11 @@ class WorkbookTests(SimpleTestCase):
     def setUpClass(cls):
         super().setUpClass()
         # Entries are distinct instances so the stand-in reports can tell them apart.
-        cls.wb = rendered(fake_result([energy_module(activity_title="=1+1"), cropland_module(activity_index=2)]))
+        # Module 1 (Energy) and module 2 (Annual Cropland) title rows on the Results - With / Without sheets.
+        cls.module_rows = {WS_RESULTS_WITH: [10, 14], WS_RESULTS_WITHOUT: [11, 16]}
+        cls.wb = rendered(
+            fake_result([energy_module(activity_title="=1+1"), cropland_module(activity_index=2)]), cls.module_rows
+        )
         cls.ws = cls.wb[WS_SCOPE_ASSIGNMENT]
 
     def data_rows(self):
@@ -376,27 +393,45 @@ class WorkbookTests(SimpleTestCase):
         self.assertEqual(self.wb.sheetnames[-3:], [WS_SCOPE_ASSIGNMENT, WS_RESULTS_BY_SCOPE, WS_SCOPE_LISTS])
         self.assertEqual(self.wb[WS_SCOPE_LISTS].sheet_state, "hidden")
 
-    def test_dropdowns_only_on_selectable_rows_and_read_the_lists_range(self):
+    def test_intro_states_the_default_scope_assumption(self):
+        self.assertIn(scopes_sheet.DEFAULT_SCOPES_NOTE, [self.ws.cell(row=r, column=1).value for r in range(1, 5)])
+
+    def test_headers_have_no_net_balance_category_or_selectable_column(self):
+        headers = [c.value for c in self.ws[scopes_sheet.ASSIGNMENT_ROW_HEADER] if c.value]
+        self.assertFalse([h for h in headers if any(w in h for w in ("net", "Balance", "category", "selectable"))])
+
+    def test_every_row_has_a_dropdown_offering_outside_scopes(self):
         validations = self.ws.data_validations.dataValidation
-        selectable = {f"F{row[0].row}" for row in self.data_rows()
-                      if row[AssignmentCol.USER_SELECTABLE - 1].value == "Yes"}
         covered = {rng.coord for dv in validations for rng in dv.sqref.ranges}
-        self.assertTrue(selectable)
-        self.assertEqual(covered, selectable)
+        self.assertEqual(covered, {f"F{row[0].row}" for row in self.data_rows()})
         formulas = {dv.formula1 for dv in validations}
-        self.assertIn("'Scope Lists'!$A$1:$A$2", formulas)
+        self.assertIn("'Scope Lists'!$A$1:$A$3", formulas)
         lists = self.wb[WS_SCOPE_LISTS]
-        self.assertEqual([lists["A1"].value, lists["A2"].value], ["Scope 1", "Scope 3"])
+        for column in range(1, lists.max_column + 1):
+            choices = [lists.cell(row=r, column=column).value for r in range(1, lists.max_row + 1)]
+            self.assertIn("Outside scopes", choices)
+        self.assertEqual([lists[f"A{r}"].value for r in (1, 2, 3)], ["Scope 1", "Scope 3", "Outside scopes"])
         self.assertTrue(all(dv.showErrorMessage and not dv.allow_blank for dv in validations))
 
-    def test_sheet_is_protected_and_only_dropdown_cells_are_unlocked(self):
+    def test_sheet_is_protected_and_only_scope_cells_are_unlocked(self):
         self.assertTrue(self.ws.protection.sheet)
         for row in self.data_rows():
-            scope_cell = row[AssignmentCol.SCOPE - 1]
-            selectable = row[AssignmentCol.USER_SELECTABLE - 1].value == "Yes"
-            self.assertEqual(scope_cell.protection.locked, not selectable, scope_cell.coordinate)
-            for column in (AssignmentCol.NET_W, AssignmentCol.BALANCE, AssignmentCol.EMISSIONS_WO):
+            self.assertFalse(row[AssignmentCol.SCOPE - 1].protection.locked, row[0].row)
+            for column in (AssignmentCol.DEFAULT_SCOPE, AssignmentCol.EMISSIONS_WO):
                 self.assertTrue(row[column - 1].protection.locked)
+
+    def test_each_row_links_to_its_modules_title_row_on_both_results_sheets(self):
+        expected = {"Energy": ("'Results - With'!A10", "'Results - Without'!A11"),
+                    "Annual Cropland": ("'Results - With'!A14", "'Results - Without'!A16")}
+        for row in self.data_rows():
+            links = tuple(row[c - 1].hyperlink.location for c in (AssignmentCol.RESULTS_W_LINK,
+                                                                  AssignmentCol.RESULTS_WO_LINK))
+            self.assertEqual(links, expected[row[AssignmentCol.MODULE - 1].value], row[0].row)
+        self.assertEqual(self.data_rows()[0][AssignmentCol.RESULTS_W_LINK - 1].value, "Row 10")
+
+    def test_without_module_rows_there_are_no_links(self):
+        ws = rendered(fake_result([energy_module()]))[WS_SCOPE_ASSIGNMENT]
+        self.assertIsNone(ws.cell(row=scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW, column=AssignmentCol.RESULTS_W_LINK).value)
 
     def test_helper_columns_are_hidden(self):
         for column in scopes_sheet.HELPER_COLUMNS:
@@ -413,38 +448,41 @@ class WorkbookTests(SimpleTestCase):
         cropland = next(row for row in self.data_rows() if row[AssignmentCol.MODULE - 1].value == "Annual Cropland")
         values = {column: cropland[column - 1].value for column in AssignmentCol}
         self.assertEqual(
-            [values[c] for c in (AssignmentCol.NET_W, AssignmentCol.NET_WO, AssignmentCol.BALANCE,
-                                 AssignmentCol.EMISSIONS_W, AssignmentCol.REMOVALS_W,
+            [values[c] for c in (AssignmentCol.EMISSIONS_W, AssignmentCol.REMOVALS_W,
                                  AssignmentCol.EMISSIONS_WO, AssignmentCol.REMOVALS_WO)],
-            [-5, 3, -8, 1, -6, 3, 0],
+            [1, -6, 3, 0],
         )
 
     def test_results_formulas_key_only_on_codes_and_labels(self):
-        last = scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW + len(self.data_rows()) - 1
+        first = scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW
+        last = first + len(self.data_rows()) - 1
         ws = self.wb[WS_RESULTS_BY_SCOPE]
         project_scope_1 = scopes_sheet.RESULTS_FIRST_BLOCK_ROW + 2
         self.assertEqual(ws.cell(row=project_scope_1, column=1).value, "Scope 1")
         self.assertEqual(
             ws.cell(row=project_scope_1, column=2).value,
-            f"=SUMIFS('Scope Assignment'!$M$5:$M${last},'Scope Assignment'!$F$5:$F${last},\"Scope 1\")",
+            f"=SUMIFS('Scope Assignment'!$H${first}:$H${last},'Scope Assignment'!$F${first}:$F${last},\"Scope 1\")",
         )
-        self.assertIn("'Scope Assignment'!$O$5", ws.cell(row=project_scope_1, column=5).value)
-        self.assertEqual(ws.cell(row=project_scope_1, column=8).value, f"=D{project_scope_1}-G{project_scope_1}")
+        self.assertIn(f"'Scope Assignment'!$J${first}", ws.cell(row=project_scope_1, column=4).value)
+        self.assertIsNone(ws.cell(row=project_scope_1, column=6).value, "no net or balance column")
         formulas = [c.value for row in ws.iter_rows() for c in row if str(c.value).startswith("=SUMIFS")]
         self.assertFalse([f for f in formulas if "=1+1" in f or "Activity" in f])
-        self.assertTrue([f for f in formulas if f.endswith(f"'Scope Assignment'!$S$5:$S${last},2)")])
+        self.assertTrue([f for f in formulas if f.endswith(f"'Scope Assignment'!$O${first}:$O${last},2)")])
 
-    def test_results_list_the_four_scopes_without_unassigned(self):
+    def test_results_list_the_four_scopes_then_activities_only(self):
         ws = self.wb[WS_RESULTS_BY_SCOPE]
         first = scopes_sheet.RESULTS_FIRST_BLOCK_ROW + 2
         self.assertEqual([ws.cell(row=r, column=1).value for r in range(first, first + 5)],
-                         ["Scope 1", "Scope 2", "Scope 3", "Outside scopes", scopes_sheet.TOTAL_BALANCE_LABEL])
-        self.assertEqual(ws.cell(row=first + 4, column=8).value, f"=SUM(H{first}:H{first + 3})")
+                         ["Scope 1", "Scope 2", "Scope 3", "Outside scopes", None])
+        column_a = [c.value for c in ws["A"]]
+        self.assertIn(scopes_sheet.BY_ACTIVITY_TITLE, column_a)
+        self.assertNotIn("By module", column_a)
 
     def test_project_without_modules_still_gets_headers_and_bounded_formulas(self):
         wb = rendered(fake_result([]))
         ws = wb[WS_SCOPE_ASSIGNMENT]
+        first = scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW
         self.assertEqual(ws.cell(row=scopes_sheet.ASSIGNMENT_ROW_HEADER, column=1).value, "Activity")
-        self.assertEqual(ws.cell(row=scopes_sheet.ASSIGNMENT_FIRST_DATA_ROW, column=1).value, scopes_sheet.NO_ROWS_NOTE)
+        self.assertEqual(ws.cell(row=first, column=1).value, scopes_sheet.NO_ROWS_NOTE)
         formula = wb[WS_RESULTS_BY_SCOPE].cell(row=scopes_sheet.RESULTS_FIRST_BLOCK_ROW + 2, column=2).value
-        self.assertIn("$M$5:$M$5", formula)
+        self.assertIn(f"$H${first}:$H${first}", formula)

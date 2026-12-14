@@ -13,11 +13,17 @@ import openpyxl as pxl
 
 import api.models as models
 from api.reports import generate_excel_report, scope_rows
-from api.reports.constants import DATA_COL_START, ROW_CUMULATIVE_BALANCE, WS_RESULTS, WS_SHADOW_PRICE
+from api.reports.constants import (
+    DATA_COL_START,
+    ROW_CUMULATIVE_BALANCE,
+    WS_RESULTS,
+    WS_RESULTS_WITH,
+    WS_RESULTS_WITHOUT,
+    WS_SHADOW_PRICE,
+)
 from api.reports.scopes_sheet import (
     ASSIGNMENT_FIRST_DATA_ROW,
-    BALANCE_COLUMN,
-    TOTAL_BALANCE_LABEL,
+    RESULTS_FIRST_BLOCK_ROW,
     WS_RESULTS_BY_SCOPE,
     WS_SCOPE_ASSIGNMENT,
     WS_SCOPE_LISTS,
@@ -90,8 +96,9 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
         return rows, balance, wb
 
     def assert_rows_reconcile(self, rows: list[dict], cumulative_balance: float) -> None:
-        balance = sum(r[AssignmentCol.BALANCE] for r in rows)
-        self.assertAlmostEqual(balance, cumulative_balance, delta=TOLERANCE_TCO2E)
+        with_net = sum(r[AssignmentCol.EMISSIONS_W] + r[AssignmentCol.REMOVALS_W] for r in rows)
+        without_net = sum(r[AssignmentCol.EMISSIONS_WO] + r[AssignmentCol.REMOVALS_WO] for r in rows)
+        self.assertAlmostEqual(with_net - without_net, cumulative_balance, delta=TOLERANCE_TCO2E)
 
     @staticmethod
     def entry_rows(rows: list[dict], fragment: str) -> list[dict]:
@@ -103,29 +110,45 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
 
         diesel, electricity = self.entry_rows(rows, DIESEL), self.entry_rows(rows, "Electricity")
         self.assertTrue(diesel and electricity, [r[AssignmentCol.ENTRY] for r in rows])
-        self.assertEqual({(r[AssignmentCol.SCOPE], r[AssignmentCol.USER_SELECTABLE]) for r in diesel},
-                         {("Scope 1", "Yes")})
+        self.assertEqual({r[AssignmentCol.SCOPE] for r in diesel}, {"Scope 1"})
         consumption, losses = electricity
         self.assertEqual([r[AssignmentCol.SCOPE] for r in (consumption, losses)], ["Scope 2", "Scope 3"])
-        self.assertEqual((losses[AssignmentCol.USER_SELECTABLE], losses[AssignmentCol.SCOPE3_CATEGORY]), ("No", 3))
         for column in (AssignmentCol.EMISSIONS_W, AssignmentCol.EMISSIONS_WO):
             self.assertAlmostEqual(losses[column] / consumption[column], TRANSMISSION_LOSS)
-        diesel_cells = {f"F{r['row']}" for r in diesel}
-        diesel_lists = {dv.formula1 for dv in wb[WS_SCOPE_ASSIGNMENT].data_validations.dataValidation
-                        if diesel_cells & {rng.coord for rng in dv.sqref.ranges}}
-        self.assertEqual(len(diesel_lists), 1)
-        list_cells = wb[WS_SCOPE_LISTS][diesel_lists.pop().split("!")[1].replace("$", "")]
-        self.assertEqual([cell.value for (cell,) in list_cells], ["Scope 1", "Scope 3"])
+        self.assertEqual(self.choices(wb, diesel), ["Scope 1", "Scope 3", "Outside scopes"])
+        self.assertEqual(self.choices(wb, [losses]), ["Scope 3", "Outside scopes"])
 
         storage_fuel = [r for r in self.entry_rows(rows, STORAGE_ENTRY) if r[AssignmentCol.FLUX] == "Fuel"]
         self.assertTrue(storage_fuel, [r[AssignmentCol.ENTRY] for r in rows])
-        self.assertEqual({r[AssignmentCol.SCOPE3_CATEGORY] for r in storage_fuel}, {4})
+        refrigerant = [r for r in rows if r[AssignmentCol.FLUX] == "Storage"]
+        self.assertTrue(refrigerant)
+        self.assertEqual({r[AssignmentCol.GAS] for r in refrigerant}, {scope_rows.REFRIGERANT_GAS_LABEL})
 
         cropland_title = models.ModuleType.objects.get(class_name="AnnualCropland").name
         land = [r for r in rows if r[AssignmentCol.MODULE] == cropland_title]
         self.assertTrue(land)
-        self.assertEqual({(r[AssignmentCol.SCOPE], r[AssignmentCol.USER_SELECTABLE]) for r in land},
-                         {("Scope 1", "No")})
+        self.assertEqual({r[AssignmentCol.SCOPE] for r in land}, {"Scope 1"})
+        self.assertEqual(self.choices(wb, land), ["Scope 1", "Outside scopes"])
+
+    @staticmethod
+    def choices(wb: pxl.Workbook, rows: list[dict]) -> list[str]:
+        """The dropdown list of the rows' Scope cells, which must all share one list."""
+        cells = {f"F{r['row']}" for r in rows}
+        lists = {dv.formula1 for dv in wb[WS_SCOPE_ASSIGNMENT].data_validations.dataValidation
+                 if cells & {rng.coord for rng in dv.sqref.ranges}}
+        assert len(lists) == 1, lists
+        return [cell.value for (cell,) in wb[WS_SCOPE_LISTS][lists.pop().split("!")[1].replace("$", "")]]
+
+    def test_links_open_the_flux_modules_block_on_both_results_sheets(self):
+        rows, _, wb = self.scope_rows_of_report()
+        ws = wb[WS_SCOPE_ASSIGNMENT]
+        for r in rows:
+            for column, sheet in ((AssignmentCol.RESULTS_W_LINK, WS_RESULTS_WITH),
+                                  (AssignmentCol.RESULTS_WO_LINK, WS_RESULTS_WITHOUT)):
+                location = ws.cell(row=r["row"], column=column).hyperlink.location
+                target_sheet, target = location.rsplit("!", 1)
+                self.assertEqual(target_sheet.strip("'"), sheet)
+                self.assertEqual(wb[sheet][target].value, r[AssignmentCol.MODULE], location)
 
     def test_finalized_project_reports_the_same_rows_from_its_frozen_snapshots(self):
         live_rows, _, _ = self.scope_rows_of_report()
@@ -152,6 +175,11 @@ class ProjectScopeSheetsTests(APITestCaseMixin):
             result = self.results[cell.parent.title][cell.coordinate].value
             self.assertIsInstance(result, (int, float), f"{cell.parent.title}!{cell.coordinate} {cell.value}")
 
+        # The project block's scope rows (emissions + removals, with minus without) still add up to the balance.
         ws = self.results[WS_RESULTS_BY_SCOPE]
-        total = next(row for row in ws.iter_rows() if row[0].value == TOTAL_BALANCE_LABEL)
-        self.assertAlmostEqual(total[BALANCE_COLUMN - 1].value, cumulative_balance, delta=TOLERANCE_TCO2E)
+        first = RESULTS_FIRST_BLOCK_ROW + 2
+        with_w, without = 0.0, 0.0
+        for row in ws.iter_rows(min_row=first, max_row=first + 3):
+            with_w += row[1].value + row[2].value
+            without += row[3].value + row[4].value
+        self.assertAlmostEqual(with_w - without, cumulative_balance, delta=TOLERANCE_TCO2E)

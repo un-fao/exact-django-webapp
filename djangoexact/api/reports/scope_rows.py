@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Sequence
 
@@ -38,6 +39,10 @@ log = logging.getLogger("console")
 
 REPORTED_SCENARIOS = (ScenarioTypes.WITH, ScenarioTypes.WITHOUT)
 MODULE_LEVEL_ENTRY = "(module level)"
+REFRIGERANT_ACTIVITIES = frozenset({ActivityTypes.STORAGE.value, ActivityTypes.REFRIGERANT.value})
+REFRIGERANT_GAS_LABEL = "Refrigerants (CO2e)"
+# The trailing CRT code of an Inventory label, e.g. " (CRT 5.A)" or " (CRT 4.D, table 4(II))".
+CRT_CODE = re.compile(r"\s*\(CRT .*\)$")
 
 # A module-level residual this close to zero is float noise from summing the entries, not a flux of its own.
 RESIDUAL_ABS_TOLERANCE_TCO2E = 1e-6
@@ -145,10 +150,6 @@ class ScopeRow:
     def balance(self) -> float:
         return self.gross[ScenarioTypes.WITH].net - self.gross[ScenarioTypes.WITHOUT].net
 
-    @property
-    def is_user_selectable(self) -> bool:
-        return len(self.rule.allowed) > 1
-
 
 def _flux_key(activity: Any, gas: Any) -> FluxKey:
     return getattr(activity, "value", activity), getattr(gas, "name", gas)
@@ -199,8 +200,16 @@ def module_level_series(
     return residuals
 
 
-def _gas_label(gas_code: str) -> str:
+def _gas_label(activity_code: str, gas_code: str) -> str:
+    # Refrigerant leakage is booked as CO2 (Storage) or Other (fisheries), but it is refrigerant gases in CO2e.
+    if activity_code in REFRIGERANT_ACTIVITIES:
+        return REFRIGERANT_GAS_LABEL
     return GasTypes[gas_code].value if gas_code in GasTypes.__members__ else str(gas_code)
+
+
+def _flux_label(module: object, activity_code: str) -> str:
+    """The Inventory label of a flux, without its CRT code."""
+    return CRT_CODE.sub("", inventory_label(module, activity_code))
 
 
 def _grid_loss_share(source: object, activity_code: str, scenario: ScenarioTypes) -> float:
@@ -253,8 +262,8 @@ def _source_rows(
                 module_index=module.index,
                 module_title=module.title,
                 entry_label=entry_label,
-                flux_label=inventory_label(module.module, activity_code),
-                gas_label=_gas_label(gas_code),
+                flux_label=_flux_label(module.module, activity_code),
+                gas_label=_gas_label(activity_code, gas_code),
                 rule=rule,
                 gross=_with_zeros(gross_by_scenario),
             )
