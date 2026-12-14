@@ -782,11 +782,11 @@ msgstr "Perturbaciones en bosques"
 
 #. FireType
 msgid "Wildfire Undrained Peat"
-msgstr "Incendio forestal en Turba sin drenar"
+msgstr "Incendio no controlado en turba no drenada"
 
 #. FireType
 msgid "Wildfire Drained Peat"
-msgstr "Incendio forestal en Turba Drenada"
+msgstr "Incendio no controlado en turba drenada"
 
 #. FireType
 msgid "Prescribed Fire (E.G. Land Mgnt)"
