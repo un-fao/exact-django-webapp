@@ -123,7 +123,7 @@ class EmissionsAggregator:
     """
 
     CATEGORIES = (
-        "agb_co2", "bgb_co2", "biomass_co2", "dom_co2", "soil_co2", "other_co2",
+        "agb_co2", "bgb_co2", "biomass_co2", "dom_co2", "hwp_co2", "soil_co2", "other_co2",
         "ch4", "n2o", "other_ghgs",
     )
 
@@ -133,6 +133,7 @@ class EmissionsAggregator:
     bgb_co2: list[float] = field(default_factory=list)
     biomass_co2: list[float] = field(default_factory=list)
     dom_co2: list[float] = field(default_factory=list)
+    hwp_co2: list[float] = field(default_factory=list)
     soil_co2: list[float] = field(default_factory=list)
     other_co2: list[float] = field(default_factory=list)
     ch4: list[float] = field(default_factory=list)
@@ -143,6 +144,7 @@ class EmissionsAggregator:
     bgb_co2_w: list[float] = field(default_factory=list)
     biomass_co2_w: list[float] = field(default_factory=list)
     dom_co2_w: list[float] = field(default_factory=list)
+    hwp_co2_w: list[float] = field(default_factory=list)
     soil_co2_w: list[float] = field(default_factory=list)
     other_co2_w: list[float] = field(default_factory=list)
     ch4_w: list[float] = field(default_factory=list)
@@ -153,6 +155,7 @@ class EmissionsAggregator:
     bgb_co2_wo: list[float] = field(default_factory=list)
     biomass_co2_wo: list[float] = field(default_factory=list)
     dom_co2_wo: list[float] = field(default_factory=list)
+    hwp_co2_wo: list[float] = field(default_factory=list)
     soil_co2_wo: list[float] = field(default_factory=list)
     other_co2_wo: list[float] = field(default_factory=list)
     ch4_wo: list[float] = field(default_factory=list)

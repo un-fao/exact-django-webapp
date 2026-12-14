@@ -102,6 +102,7 @@ class TestForestManagementRows(unittest.TestCase):
         self.assertEqual(list(self.rows), [
             land_pools.LABEL_AGB,
             land_pools.LABEL_BGB,
+            land_pools.LABEL_HWP,
             land_pools.LABEL_DOM,
             "CO2 in soils",
             "N2O in soils",
@@ -111,8 +112,10 @@ class TestForestManagementRows(unittest.TestCase):
 
     def test_pool_values(self):
         expected = {
-            land_pools.LABEL_AGB: -100 + 4 + 30 + 2 + 3 + 5 + 6 + 8,
-            land_pools.LABEL_BGB: -25 + 1 + 7 + 1.5 + 2,
+            land_pools.LABEL_AGB: -100 + 4 + 2 + 5 + 6 + 8,
+            land_pools.LABEL_BGB: -25 + 1 + 1.5 + 2,
+            # Harvested wood from rotation and logging has its own row, not AGB/BGB.
+            land_pools.LABEL_HWP: 30 + 7 + 3,
             land_pools.LABEL_DOM: -4 - 3 + 0.5 + 0.25,
             "CO2 in soils": -11.0,
             "N2O in soils": 0.7,
@@ -200,6 +203,7 @@ class TestProjectSummary(unittest.TestCase):
         self.assertEqual(self.agg.agb_co2, self._expected(land_pools.AGB))
         self.assertEqual(self.agg.bgb_co2, self._expected(land_pools.BGB))
         self.assertEqual(self.agg.dom_co2, self._expected(land_pools.DOM))
+        self.assertEqual(self.agg.hwp_co2, _yearly(30.0 + 7.0 + 3.0))
         self.assertEqual(self.agg.biomass_co2, _yearly(500.0))
         self.assertEqual(self.agg.other_co2, _yearly(10.0))
 
