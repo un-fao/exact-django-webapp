@@ -76,6 +76,13 @@ class SolidWasteTestCase(base_module.BaseModuleTestCase):
         self.assertEqual(defaults["crop_sources"], [])
         self.assertFalse(any(key.startswith("composition") for key in defaults))
 
+    def test_defaults_once_ready(self):
+        response = self.edit_module(self.module, self.user, {**AMOUNTS, **routes(composting=1.0)})
+        self.assertEqual(self.status_of(response), self.ready, response.data)
+        defaults = self.defaults()
+        self.assertEqual(defaults["composting_ch4_ef_t2_w_default"], 4.0)
+        self.assertEqual(defaults["open_burning_n2o_ef_t2_wo_default"], 150.0)
+
     @mock.patch("api.calculators._fetch_faostat_yield", return_value=SimpleNamespace(average=2.0))
     def test_crop_sources_use_tier2_yield_or_default(self, _faostat):
         crop = self.add_annual_cropland(area=10.0, crop_yield_t2_w=4.0)
