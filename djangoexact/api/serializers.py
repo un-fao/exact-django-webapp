@@ -22,7 +22,7 @@ from api.models import CustomUser as User
 from django.utils.text import slugify
 
 from . import labels
-from .models import guided_step_format
+from .models import guided_step_format, invalidate_module_caches
 from .models import (
     SOLID_WASTE_CROP_MODULES,
     SOLID_WASTE_ROUTES,
@@ -1348,6 +1348,9 @@ class ActivityBuilderSerializer(serializers.Serializer):
             self.sanitize_input_entries()
 
             self.instance.save()
+            # Modules kept across the edit are only re-saved when one of their own fields changes, but their
+            # results can depend on the land use around them (organic soil, LUC roles), so drop every cache.
+            invalidate_module_caches(activity=self.instance)
 
             return self.instance
         else:
