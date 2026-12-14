@@ -10,7 +10,15 @@ from django.apps import apps
 from django.test import SimpleTestCase
 
 from api import scopes
-from api.scopes import CLASS_OVERRIDES, DEFAULT_RULES, NEVER_EMITTED_ACTIVITIES, Scope, ScopeRule, scope_rule_for
+from api.scopes import (
+    CLASS_OVERRIDES,
+    DEFAULT_NOTE,
+    DEFAULT_RULES,
+    NEVER_EMITTED_ACTIVITIES,
+    Scope,
+    ScopeRule,
+    scope_rule_for,
+)
 from math_model.no_time_dependency_final.ghg_emissions_classes import ActivityTypes as A
 from math_model.no_time_dependency_final.ghg_emissions_classes import GasTypes as G
 
@@ -94,43 +102,43 @@ class IrrigationPhase(FuelledSource):
     pass
 
 
-# (behaviour, source, activity, gas, default, allowed, scope3_category)
+# (behaviour, source, activity, gas, default, allowed)
 KEY_MAPPINGS = [
-    ("soil carbon is direct", AnnualCropland(), A.SOIL_CO2_CHANGE, G.CO2, S1, (S1,), None),
-    ("residue burning is direct", AnnualCropland(), A.RESIDUE_BURNING, G.CH4, S1, (S1,), None),
-    ("fire on soil CO2 is direct", OrganicSoil(), A.FIRE_ON_SOIL, G.CO2, S1, (S1,), None),
-    ("forest growth is direct", ForestManagement(), A.AGB_GROWTH, G.CO2, S1, (S1,), None),
-    ("logging fire N2O is direct", ForestManagement(), A.LOGGING_AGB, G.N2O, S1, (S1,), None),
-    ("wood products are fixed scope 3 cat 11", HarvestedWoodProducts(), A.HWP_POOL, G.CO2, S3, (S3,), 11),
-    ("offsite peat may be scope 3 cat 10", OrganicSoil(), A.OFFSITE_PEAT, G.CO2, S1, (S1, S3), 10),
-    ("waterbody methane depends on its function", Waterbody(), A.COASTAL_WATERBODIES, G.CH4, S1, (S1, S3), None),
-    ("reservoir CO2 may be scope 3 cat 3", Waterbody(), A.FLOODED_LAND_CO2, G.CO2, S1, (S1, S3), 3),
-    ("enteric methane is direct", Livestock(), A.METHANE_ENTERIC_FERMENTATION, G.CH4, S1, (S1,), None),
-    ("pasture manure N2O is direct", Livestock(), A.NITROUS_MANURE_MANAGEMENT_PRP, G.N2O, S1, (S1,), None),
-    ("catch depends on vessel ownership", SmallFishery(), A.CATCH, G.CO2, S1, (S1, S3), None),
-    ("refrigerant follows vessel ownership", SmallFishery(), A.REFRIGERANT, G.OTHER, S1, (S1, S3), None),
-    ("ice is made with electricity", SmallFishery(), A.ICE, G.OTHER, S2, (S2, S3), 1),
-    ("fish excreta is direct", Aquaculture(), A.N20_FIELD, G.N2O, S1, (S1,), None),
-    ("input field CO2 is direct", InputEntry(), A.CO2_FIELD, G.CO2, S1, (S1,), None),
-    ("input manufacturing is scope 3 cat 1", InputEntry(), A.CO2_EQUIVALENT_VC, G.CO2, S3, (S3,), 1),
-    ("fuel methane is scope 1 or 3", EnergyEntry(), A.FUEL, G.CH4, S1, (S1, S3), None),
-    ("diesel CO2 is plain scope 1", EnergyEntry("Diesel", "Diesel"), A.FUEL, G.CO2, S1, (S1, S3), None),
-    ("biogenic CO2 of wood is scope 1", EnergyEntry("Wood", "Wood"), A.FUEL, G.CO2, S1, (S1, S3), None),
-    ("ethanol CO2 is plain scope 1", EnergyEntry(w="Ethanol (Cars)"), A.FUEL, G.CO2, S1, (S1, S3), None),
-    ("transport fuel is scope 3 cat 4 when outsourced", TransportEntry(), A.FUEL, G.N2O, S1, (S1, S3), 4),
-    ("transport diesel CO2 keeps cat 4", TransportEntry(w="Diesel"), A.FUEL, G.CO2, S1, (S1, S3), 4),
-    ("transport wood CO2 keeps cat 4", TransportEntry(w="Wood"), A.FUEL, G.CO2, S1, (S1, S3), 4),
-    ("storage fuel is scope 3 cat 4 when outsourced", StorageEntry(), A.FUEL, G.CH4, S1, (S1, S3), 4),
-    ("energy electricity is scope 2", EnergyEntry(), A.ELECTRICITY, G.CO2, S2, (S2, S3), None),
-    ("contracted transport electricity is cat 4", TransportEntry(), A.ELECTRICITY, G.CO2, S2, (S2, S3), 4),
-    ("contracted packing electricity is cat 1", PackagingEntry(), A.ELECTRICITY, G.CO2, S2, (S2, S3), 1),
-    ("aquaculture electricity is always scope 2", Aquaculture(), A.ELECTRICITY, G.CO2, S2, (S2,), None),
-    ("new irrigation is capital goods", IrrigationSystem(), A.NEW_IRRIGATION, G.CO2, S3, (S3,), 2),
-    ("construction is purchased goods", Building(), A.ROADS, G.CO2, S3, (S3,), 1),
-    ("packaging material is purchased goods", PackagingEntry(), A.PACKAGING, G.CO2, S3, (S1, S3), 1),
-    ("storage refrigerant is scope 1 or 3", StorageEntry(), A.STORAGE, G.CO2, S1, (S1, S3), 4),
-    ("landfill methane is scope 3 cat 5", SolidWaste(), A.SOLID_WASTE_DISPOSAL, G.CH4, S3, (S1, S3), 5),
-    ("incineration CO2 is scope 3 cat 5", SolidWaste(), A.WASTE_INCINERATION, G.CO2, S3, (S1, S3), 5),
+    ("soil carbon is direct", AnnualCropland(), A.SOIL_CO2_CHANGE, G.CO2, S1, (S1,)),
+    ("residue burning is direct", AnnualCropland(), A.RESIDUE_BURNING, G.CH4, S1, (S1,)),
+    ("fire on soil CO2 is direct", OrganicSoil(), A.FIRE_ON_SOIL, G.CO2, S1, (S1,)),
+    ("forest growth is direct", ForestManagement(), A.AGB_GROWTH, G.CO2, S1, (S1,)),
+    ("logging fire N2O is direct", ForestManagement(), A.LOGGING_AGB, G.N2O, S1, (S1,)),
+    ("wood products are fixed scope 3", HarvestedWoodProducts(), A.HWP_POOL, G.CO2, S3, (S3,)),
+    ("offsite peat may be scope 3", OrganicSoil(), A.OFFSITE_PEAT, G.CO2, S1, (S1, S3)),
+    ("waterbody methane depends on its function", Waterbody(), A.COASTAL_WATERBODIES, G.CH4, S1, (S1, S3)),
+    ("reservoir CO2 may be scope 3", Waterbody(), A.FLOODED_LAND_CO2, G.CO2, S1, (S1, S3)),
+    ("enteric methane is direct", Livestock(), A.METHANE_ENTERIC_FERMENTATION, G.CH4, S1, (S1,)),
+    ("pasture manure N2O is direct", Livestock(), A.NITROUS_MANURE_MANAGEMENT_PRP, G.N2O, S1, (S1,)),
+    ("catch depends on vessel ownership", SmallFishery(), A.CATCH, G.CO2, S1, (S1, S3)),
+    ("refrigerant follows vessel ownership", SmallFishery(), A.REFRIGERANT, G.OTHER, S1, (S1, S3)),
+    ("ice is made with electricity", SmallFishery(), A.ICE, G.OTHER, S2, (S2, S3)),
+    ("fish excreta is direct", Aquaculture(), A.N20_FIELD, G.N2O, S1, (S1,)),
+    ("input field CO2 is direct", InputEntry(), A.CO2_FIELD, G.CO2, S1, (S1,)),
+    ("input manufacturing is scope 3", InputEntry(), A.CO2_EQUIVALENT_VC, G.CO2, S3, (S3,)),
+    ("fuel methane is scope 1 or 3", EnergyEntry(), A.FUEL, G.CH4, S1, (S1, S3)),
+    ("diesel CO2 is plain scope 1", EnergyEntry("Diesel", "Diesel"), A.FUEL, G.CO2, S1, (S1, S3)),
+    ("biogenic CO2 of wood is scope 1", EnergyEntry("Wood", "Wood"), A.FUEL, G.CO2, S1, (S1, S3)),
+    ("ethanol CO2 is plain scope 1", EnergyEntry(w="Ethanol (Cars)"), A.FUEL, G.CO2, S1, (S1, S3)),
+    ("transport fuel is scope 3 when outsourced", TransportEntry(), A.FUEL, G.N2O, S1, (S1, S3)),
+    ("transport diesel CO2", TransportEntry(w="Diesel"), A.FUEL, G.CO2, S1, (S1, S3)),
+    ("transport wood CO2", TransportEntry(w="Wood"), A.FUEL, G.CO2, S1, (S1, S3)),
+    ("storage fuel is scope 3 when outsourced", StorageEntry(), A.FUEL, G.CH4, S1, (S1, S3)),
+    ("energy electricity is scope 2", EnergyEntry(), A.ELECTRICITY, G.CO2, S2, (S2, S3)),
+    ("contracted transport electricity", TransportEntry(), A.ELECTRICITY, G.CO2, S2, (S2, S3)),
+    ("contracted packing electricity", PackagingEntry(), A.ELECTRICITY, G.CO2, S2, (S2, S3)),
+    ("aquaculture electricity is always scope 2", Aquaculture(), A.ELECTRICITY, G.CO2, S2, (S2,)),
+    ("new irrigation is capital goods", IrrigationSystem(), A.NEW_IRRIGATION, G.CO2, S3, (S3,)),
+    ("construction is a capital good", Building(), A.ROADS, G.CO2, S3, (S3,)),
+    ("packaging material is purchased goods", PackagingEntry(), A.PACKAGING, G.CO2, S3, (S1, S3)),
+    ("storage refrigerant is scope 1 or 3", StorageEntry(), A.STORAGE, G.CO2, S1, (S1, S3)),
+    ("landfill methane is scope 3", SolidWaste(), A.SOLID_WASTE_DISPOSAL, G.CH4, S3, (S1, S3)),
+    ("incineration CO2 is scope 3", SolidWaste(), A.WASTE_INCINERATION, G.CO2, S3, (S1, S3)),
 ]
 
 
@@ -160,13 +168,19 @@ class ScopeCatalogTests(IsolatedUnassignedLog, SimpleTestCase):
                     self.assertIsNot(scope_rule_for(source, activity, gas, "w").default, Scope.UNASSIGNED)
 
     def test_key_mappings(self):
-        for behaviour, source, activity, gas, default, allowed, category in KEY_MAPPINGS:
+        for behaviour, source, activity, gas, default, allowed in KEY_MAPPINGS:
             with self.subTest(behaviour):
                 rule = scope_rule_for(source, activity, gas, "w")
-                self.assertEqual(
-                    (rule.default, rule.allowed, rule.scope3_category),
-                    (default, allowed, category),
-                )
+                self.assertEqual((rule.default, rule.allowed), (default, allowed))
+
+    def test_rules_without_a_specific_note_carry_the_default_note(self):
+        self.assertEqual(scope_rule_for(Livestock(), A.METHANE_ENTERIC_FERMENTATION, G.CH4, "w").note, DEFAULT_NOTE)
+
+    def test_no_note_cites_a_scope_3_category(self):
+        rules = [*DEFAULT_RULES.values(), *(rule for table in CLASS_OVERRIDES.values() for rule in table.values())]
+        for rule in rules:
+            with self.subTest(rule.note):
+                self.assertNotIn("category", rule.note)
 
     def test_fire_on_soil_carbon_monoxide_is_outside_the_scopes(self):
         rule = scope_rule_for(OrganicSoil(), A.FIRE_ON_SOIL, G.CO, "w")
@@ -175,10 +189,6 @@ class ScopeCatalogTests(IsolatedUnassignedLog, SimpleTestCase):
     def test_rule_rejects_a_default_missing_from_allowed(self):
         with self.assertRaises(ValueError):
             ScopeRule(S2, (S1, S3))
-
-    def test_rule_rejects_a_scope3_category_when_scope_3_is_not_allowed(self):
-        with self.assertRaises(ValueError):
-            ScopeRule(S1, (S1,), scope3_category=1)
 
     def test_cached_string_forms_resolve_like_the_enums(self):
         # The result cache stores activity by .value and gas by .name; GasTypes.OTHER is where they differ.
@@ -220,7 +230,7 @@ class ScopeCatalogTests(IsolatedUnassignedLog, SimpleTestCase):
 class IrrigationOperationalScopeTests(IsolatedUnassignedLog, SimpleTestCase):
     def test_electric_pump_co2_is_scope_2(self):
         rule = scope_rule_for(IrrigationPhase(start="Diesel", w="Electricity"), A.IRRIGATION_OPERATIONAL, G.CO2, "w")
-        self.assertEqual((rule.default, rule.allowed, rule.scope3_category), (S2, (S1, S2), None))
+        self.assertEqual((rule.default, rule.allowed), (S2, (S1, S2)))
 
     def test_renewable_pump_co2_is_scope_2(self):
         rule = scope_rule_for(IrrigationPhase(wo="Renewable"), A.IRRIGATION_OPERATIONAL, G.CO2, "wo")
@@ -233,7 +243,7 @@ class IrrigationOperationalScopeTests(IsolatedUnassignedLog, SimpleTestCase):
 
     def test_diesel_pump_co2_is_scope_1(self):
         rule = scope_rule_for(IrrigationPhase(w="Diesel"), A.IRRIGATION_OPERATIONAL, G.CO2, "w")
-        self.assertEqual((rule.default, rule.allowed, rule.scope3_category), (S1, (S1, S2), None))
+        self.assertEqual((rule.default, rule.allowed), (S1, (S1, S2)))
 
     def test_scope_follows_the_requested_scenario(self):
         source = IrrigationPhase(start="Electricity", w="Diesel")
