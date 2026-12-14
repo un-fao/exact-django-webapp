@@ -4907,7 +4907,8 @@ class OtherInfrastructureCalculator(BaseCalculator):
     def get_defaults(self, calculate=False) -> dict:
         super().get_defaults(calculate)
 
-        missing_scenarios = utils.find_empty_scenarios(self.module, "ef_t2")
+        # The start scenario is never calculated (and is greyed out in the UI), so it needs no EF.
+        missing_scenarios = [s for s in utils.find_empty_scenarios(self.module, "ef_t2") if s != utils.ScenarioTypes.START.verbose_name]
         if missing_scenarios:
             raise ValueError(f"Infrastructure Emission Factor is missing. Please provide a tier 2 value for scenarios: {', '.join(missing_scenarios)}")
 
