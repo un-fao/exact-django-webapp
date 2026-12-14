@@ -180,9 +180,17 @@ class ForestHwpModuleTestCase(HwpModuleMixin, base_module.BaseModuleTestCase):
         self.assertEqual(len(response.data["modules"]), len(modules_before) + 1)
 
         project_report = BaseProjectReport(self.project)
-        report = HarvestedWoodProductsReport(module=hwp, activity_report=Mock(project_report=project_report)).compute()
-        [row] = [row for row in report.result_rows if row.label == "CO2 from HWP pool (CRT 4.G)"]
-        self.assertAlmostEqual(sum(row.yearly_values), self.results(hwp)["balance"], places=2)
+        report = HarvestedWoodProductsReport(module=hwp, activity_report=Mock(project_report=project_report)).compute_with_scenarios()
+        into_pool, out_of_pool, net = report.result_rows
+        self.assertAlmostEqual(sum(net.yearly_values), self.results(hwp)["balance"], places=2)
+        # The forest books the harvest as an emission; HWP_in takes it back, HWP_out releases it, HWP_net is their sum.
+        self.assertAlmostEqual(sum(into_pool.yearly_values), -sum(self.results(hwp)["hwp"]["transfer_w"]) + sum(self.results(hwp)["hwp"]["transfer_wo"]), places=2)
+        for rows in (report.result_rows, report.result_rows_w, report.result_rows_wo):
+            for i, o, n in zip(*(row.yearly_values for row in rows)):
+                self.assertAlmostEqual(i + o, n, places=6)
+        self.assertTrue(all(value <= 0 for value in report.result_rows_w[0].yearly_values))
+        self.assertTrue(all(value >= -1e-9 for value in report.result_rows_w[1].yearly_values))
+        self.assertAlmostEqual(sum(report.total_emissions), sum(net.yearly_values), places=6)
 
         activity_result = BaseActivityReport(project_report, models.Activity.objects.get(pk=self.activity.pk)).compute()
         totals = [sum(module_result.total_emissions) for module_result in activity_result.module_results]
@@ -415,6 +423,8 @@ class DeforestationHwpModuleTestCase(HwpModuleMixin, base_module.AnyToAnyLandUse
         # Never emitted before: over the project the line emits the unshared 20% at once plus the decay of the rest.
         self.assertGreater(luc["pool_w"], 0.2 * luc["inflow_w"])
         self.assertLess(luc["pool_w"], luc["inflow_w"])
+        # The land use change never emitted that wood, so nothing is transferred back out of its balance (HWP_in = 0).
+        self.assertEqual(sum(self.results(hwp)["hwp"]["transfer_w"]), 0)
 
     def test_forest_read_by_the_deforestation_invalidates_the_cached_pool_even_when_not_a_source(self):
         # A stock-difference forest feeds no wood itself, but the deforestation calculator still reads it.
