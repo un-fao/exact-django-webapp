@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-LAND_CATEGORIES = ("forest", "cropland", "grassland", "wetlands", "settlements", "other_land")
+LAND_CATEGORIES = ("forest", "cropland", "set_aside", "grassland", "wetlands", "settlements", "other_land")
 
 
 @dataclass

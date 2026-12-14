@@ -11,14 +11,15 @@ import api.models as api_models
 import math_model.indicators as mi
 from api.services.indicators import IndicatorContext, indicator, register_group
 
-# IPCC 2006 Vol 4 Ch 3 land categories. Set-aside is cropland taken out of
-# production (Ch 5); coastal wetlands follow the 2013 Wetlands Supplement Ch 4.
+# IPCC 2006 Vol 4 Ch 3 land categories, plus set-aside: IPCC counts it as cropland taken out of
+# production (Ch 5), but the matrix shows it apart so that taking cropland out of production is
+# visible. Coastal wetlands follow the 2013 Wetlands Supplement Ch 4.
 CATEGORY_BY_MODULE = {
     "ForestManagement": "forest",
     "AnnualCropland": "cropland",
     "PerennialCropland": "cropland",
     "FloodedRice": "cropland",
-    "SetAside": "cropland",
+    "SetAside": "set_aside",
     "Grassland": "grassland",
     "CoastalWetland": "wetlands",
     "Settlement": "settlements",
@@ -28,6 +29,7 @@ CATEGORY_BY_MODULE = {
 CATEGORY_LABELS = {
     "forest": _("Forest"),
     "cropland": _("Cropland"),
+    "set_aside": _("Set aside"),
     "grassland": _("Grassland"),
     "wetlands": _("Wetlands"),
     "settlements": _("Settlements"),
