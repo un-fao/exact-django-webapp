@@ -466,6 +466,7 @@ class BaseProjectReport:
             ("bgb_co2", land_pools.BGB),
             ("biomass_co2", land_pools.BIOMASS),
             ("dom_co2", land_pools.DOM),
+            ("hwp_co2", land_pools.HWP),
         )
         for activity_result in activity_results:
             for report in activity_result._module_reports:

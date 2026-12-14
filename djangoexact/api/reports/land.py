@@ -963,6 +963,7 @@ class ForestManagementReport(LandModuleReport):
         return [
             ResultRow(land_pools.LABEL_AGB, self._pool_co2(land_pools.AGB)),
             ResultRow(land_pools.LABEL_BGB, self._pool_co2(land_pools.BGB)),
+            ResultRow(land_pools.LABEL_HWP, self._pool_co2(land_pools.HWP)),
             ResultRow(land_pools.LABEL_DOM, self._pool_co2(land_pools.DOM)),
         ]
 
