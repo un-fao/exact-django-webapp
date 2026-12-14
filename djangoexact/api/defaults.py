@@ -1921,6 +1921,9 @@ class SolidWasteDefaults(Defaults):
         super().__init__(input)
         self.values = SimpleNamespace(**module_defaults(input))
 
+    def get_defaults(self, calculate=False) -> SimpleNamespace:
+        return self.values
+
 
 class HarvestedWoodProductsDefaults(Defaults):
     """IPCC 2019 Refinement Vol. 4 ch. 12 Table 12.3 Tier 1 half-lives (years), the same in every scenario."""
