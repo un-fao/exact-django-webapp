@@ -87,7 +87,9 @@ class FloodedRice(LandModule):
 
                 ch4_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.CH4, [Emission(e, GasTypes.CH4) for e in ch4_emitted_yearly], ActivityTypes.CH4_EMITTED_RICE, delay=self.delay)
                 self.result.yearly_emissions_by_sector_by_gas.append(ch4_emission_set)
-                inventory = InventoryPerGasPerActivity(GasTypes.CH4,ch4_emitted_total*self.hectares_start,ActivityTypes.CH4_EMITTED_RICE)
+                # Start-year emission: one season on the start hectares (ch4_emitted_total spans every year and hectare).
+                ch4_start = kg_methane_cultivation_period * self.hectares_start * self.methane_constant / 1000
+                inventory = InventoryPerGasPerActivity(GasTypes.CH4, ch4_start, ActivityTypes.CH4_EMITTED_RICE)
                 self.inventory.emissions_by_sector_by_gas(inventory)
             except Exception as e:
                 traceback.print_exc()

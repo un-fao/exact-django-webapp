@@ -1,7 +1,10 @@
 """Inventory rows say whether they are a carbon stock at the start or a start-year emission."""
 
+from collections import defaultdict
+
 import pytest
 
+from math_model.no_time_dependency_final.coastal_wetlands import CoastalWetland
 from math_model.no_time_dependency_final.flooded_rice import FloodedRice
 from math_model.no_time_dependency_final.ghg_emissions_classes import ActivityTypes, BreakdownTypes, GasTypes
 from math_model.no_time_dependency_final.ghg_inventory_class import STOCK_ACTIVITIES, Inventory, InventoryPerGasPerActivity, inventory_breakdown, inventory_kind
@@ -100,3 +103,26 @@ def test_flooded_rice_minor_season_does_not_count_the_soil_again():
     rows = flooded_rice(is_minor_season=True)
     assert rows[ActivityTypes.SOIL_CO2_CHANGE, GasTypes.CO2] == 0
     assert rows[ActivityTypes.SOM, GasTypes.N2O] == 0
+
+
+def test_flooded_rice_ch4_is_the_emission_of_one_year_at_the_start():
+    """Daily EF 3**0.59 kg/ha/day (straw 2 t/ha, all factors 1) x 1 day x 100 ha x GWP 1 / 1000, not x 10 years x 100 ha again."""
+    rows = flooded_rice(is_minor_season=False)
+    assert rows[ActivityTypes.CH4_EMITTED_RICE, GasTypes.CH4] == pytest.approx(3**0.59 * 100 / 1000)
+
+
+def test_coastal_wetland_start_stocks_are_the_full_stocks_of_the_whole_area():
+    """50 ha holding 14 tC/ha of biomass and 100 tC/ha of soil; excavation losing half the soil carbon does not change the start stocks."""
+    wetland = CoastalWetland(
+        implementation_time=1, capitalization_time=9, rate_type="linear", delay=0, maximum_area_for_water_management=50.0,
+        area_drained_start=10.0, area_drained_end=20.0, area_excavated_start=0.0, area_excavated_end=5.0, area_revegated_start=0.0, area_revegated_end=0.0,
+        agb_default=0.0, bgb_default=0.0, litter_default=0.0, deadwood_default=0.0, agb_tier_2=10.0, bgb_tier_2=2.0, litter_tier_2=1.0, deadwood_tier_2=1.0,
+        soil_1m_default=100.0, EF_drainage_default=1.0, percentage_c_lost_excavation_default=0.5,
+        ef_rewetting_carbon_default=0.0, ef_rewetting_methane_default=0.0, methane_constant=1.0, mangrove_factor=1.0,
+    )
+    wetland.calculate_emissions()
+    stocks = defaultdict(float)
+    for row in wetland.inventory.emissions_by_sector_by_gas:
+        stocks[row.activity, row.gas_type] += row.value
+    assert stocks[ActivityTypes.BIOMASS, GasTypes.CO2] == pytest.approx(14 * 50 * 44 / 12)
+    assert stocks[ActivityTypes.SOIL_CO2_CHANGE, GasTypes.CO2] == pytest.approx(100 * 50 * 44 / 12)

@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from djangoexact import __version__ as APP_VERSION
 from math_model.no_time_dependency_final.ghg_emissions_classes import BreakdownTypes
-from math_model.no_time_dependency_final.ghg_inventory_class import has_non_co2_stock, inventory_breakdown
+from math_model.no_time_dependency_final.ghg_inventory_class import inventory_breakdown
 
 log = logging.getLogger("console")
 
@@ -75,6 +75,7 @@ def _needs_units(module) -> bool:
 def compute_module_results(module) -> dict:
     """Calculate a module's results in the shape the cache columns and the results endpoint use."""
     from api.calculators import CalculatorFactory, Result
+    from api.reports.cache import INVENTORY_SCHEMA_VERSION
     from api.serializers import DynamicResultFactory
 
     try:
@@ -97,6 +98,8 @@ def compute_module_results(module) -> dict:
         # Module-specific blocks next to the emissions (solid waste food-waste flows); the results serializer passes them through.
         data.update(getattr(calculator, "results_extra", {}))
         computed[key] = data
+    # Lets the cache checks tell these rows from ones written before a fix to the module's inventory.
+    computed["by_activity_by_gas"]["inventory_schema"] = INVENTORY_SCHEMA_VERSION
 
     computed["units"] = None
     math_w, math_wo = getattr(calculator, "math_w", None), getattr(calculator, "math_wo", None)
@@ -170,6 +173,8 @@ def freeze_project(project) -> int:
     analyst was looking at when finalizing; calculates otherwise. Must run in the same
     transaction that sets ``is_finalized``.
     """
+    from api.reports.cache import inventory_is_stale
+
     models = _models()
     finalize = models.FinalizedModuleResult.Source.FINALIZE
     rows = []
@@ -178,8 +183,8 @@ def freeze_project(project) -> int:
         if required is None:
             continue
         payload = _cache_payload(module)
-        if payload is not None and has_non_co2_stock(payload["by_activity_by_gas"].get("inventory") or []):
-            payload = None  # Forest-management soil stock cached under N2O before the gas fix: do not freeze it.
+        if payload is not None and inventory_is_stale(module, payload["by_activity_by_gas"]):
+            payload = None  # Rows known to be wrong must not be frozen for good: recalculate.
         if payload is not None and (payload["units"] is not None or not _needs_units(module)):
             rows.append(_row(project, project.finalized_at, module, payload, finalize, module.last_cached_at, None))
         else:
@@ -284,7 +289,7 @@ def module_results(module, aggregate_by: BreakdownTypes, use_cache: bool = True)
 
     results = module.get_cached_results(by=aggregate_by) if use_cache else None
     if results is not None:
-        results = _with_inventory_kind(results, aggregate_by, module.cached_results_by_activity_by_gas, live=True)
+        results = _with_inventory_kind(results, aggregate_by, module.cached_results_by_activity_by_gas, module=module)
     if results is None:
         log.debug(f"Cache is invalid. Calculating results for module {module.pk}")
         computed = compute_module_results(module)
@@ -293,19 +298,22 @@ def module_results(module, aggregate_by: BreakdownTypes, use_cache: bool = True)
     return results, None
 
 
-def _with_inventory_kind(results, by: BreakdownTypes, by_activity_by_gas, live: bool = False):
+def _with_inventory_kind(results, by: BreakdownTypes, by_activity_by_gas, module=None):
     """Results whose inventory rows all carry "kind", or None when a live cache must be recalculated.
 
     Caches and frozen snapshots written before rows had "kind" are filled at read time, from the
     by_activity_by_gas rows (which keep "activity") when the rows asked for are aggregated by gas or
-    activity. Nothing stored is rewritten. A live cache still holding the forest-management soil stock
-    under N2O is recalculated; frozen snapshots keep the numbers they were finalized with.
+    activity. Nothing stored is rewritten. A live cache written before a fix to its module's inventory
+    rows is recalculated; frozen snapshots keep the numbers they were finalized with.
     """
+    from api.reports.cache import inventory_is_stale
+
+    live = module is not None
     inventory = results.get("inventory") if isinstance(results, dict) else None
     if not isinstance(inventory, list):
         return results
     rows = inventory if by == BreakdownTypes.ACTIVITY_GAS else (by_activity_by_gas or {}).get("inventory")
-    if live and (rows is None or has_non_co2_stock(rows)):
+    if live and (rows is None or inventory_is_stale(module, by_activity_by_gas)):
         return None
     if rows is None or all("kind" in row for row in inventory):
         return results

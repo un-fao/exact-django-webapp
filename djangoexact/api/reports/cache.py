@@ -16,29 +16,31 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from api.inventory_labels import inventory_label
-from math_model.no_time_dependency_final.ghg_inventory_class import has_non_co2_stock, has_stock_as_som
 from .data_types import InventoryItem
 
 # Bumped whenever a fix changes the inventory a module contributes, so that
 # caches written by the older code are recomputed instead of served.
-INVENTORY_SCHEMA_VERSION = 2
+INVENTORY_SCHEMA_VERSION = 3
 
-# Modules whose cached inventory was always an empty list before the roll-up fix
-# in BaseCalculator.inventory: their calculators keep no math module under the
-# names the old lookup knew about, so nothing was ever recorded. Cache validity is
-# keyed only on last_modified, so an untouched module would keep serving that
-# empty list forever. Scoping the invalidation to these types keeps the one-time
-# recompute cost off the land modules, whose cached inventory is unaffected.
-INVENTORY_ROLLUP_FIXED_MODULES = frozenset({
-    "Input",
-    "Energy",
-    "Irrigation",
-    "Storage",
-    "Processing",
-    "Packaging",
-    "Transport",
-    "OrganicSoil",
-})
+# The schema version in which each module type's inventory rows last changed. A cache
+# written before it holds rows known to be wrong: the results endpoint, the report and
+# finalization recalculate it. Cache validity is otherwise keyed only on last_modified,
+# so an untouched module would keep serving those rows forever. Other module types are
+# never invalidated by a schema bump, which keeps the recompute cost off them.
+INVENTORY_FIXED_IN = {
+    # 2: roll-up fix in BaseCalculator.inventory. Their calculators keep no math module
+    # under the names the old lookup knew about, so their inventory was an empty list.
+    **dict.fromkeys(("Input", "Energy", "Irrigation", "Storage", "Processing", "Packaging", "Transport", "OrganicSoil"), 2),
+    # 3: forest soil stock filed under N2O; flooded rice seasons not rolled up, soil stock
+    # filed as SOM, CH4 over every year; coastal wetland stocks per hectare and partial.
+    **dict.fromkeys(("ForestManagement", "FloodedRice", "CoastalWetland"), 3),
+}
+
+
+def inventory_is_stale(module, cached_by_activity_by_gas) -> bool:
+    """True when a module's cached by_activity_by_gas results predate a fix to its inventory rows."""
+    written = (cached_by_activity_by_gas or {}).get("inventory_schema", 1)
+    return written < INVENTORY_FIXED_IN.get(type(module).__name__, 0)
 
 
 class CacheWriteBatch:
@@ -124,16 +126,7 @@ def load_emissions_from_cache(module) -> CacheResult | None:
     cached = module.cached_results_by_activity_by_gas
     if cached is None:
         return None
-    if (
-        type(module).__name__ in INVENTORY_ROLLUP_FIXED_MODULES
-        and cached.get("inventory_schema", 1) < INVENTORY_SCHEMA_VERSION
-    ):
-        # Written before the inventory roll-up fix, so its "inventory" key is an
-        # empty list. Recalculate rather than serve rows that are known missing.
-        return None
-    inventory = cached.get("inventory") or []
-    if has_non_co2_stock(inventory) or has_stock_as_som(inventory):
-        # Soil stock cached under N2O (forest management) or as SOM (flooded rice) before the fixes: recalculate.
+    if inventory_is_stale(module, cached):
         return None
     return _cache_result(cached, module.cached_units_breakdown)
 
