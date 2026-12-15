@@ -534,7 +534,10 @@ class PeatExtraction(BaseModule):
                 return mass_tonnes * hectares_start * height_of_extraction_start * 100, mass_tonnes * hectares_end * height_of_extraction_end * 100
 
             try:
-                mass_tonnes = self.weight_peat * self.conversion_factor_volume / self.c_fraction_ref if self.mass_tonnes_tier_2 is None else self.mass_tonnes_tier_2
+                # IPCC 2006 Vol. 4 Table 7.5: the input is a volume, so only the volume-based carbon fraction (t C/m3
+                # air-dry peat) applies. The weight-based one (weight_peat) is the alternative for production by mass,
+                # and multiplying the two counted the carbon content twice.
+                mass_tonnes = self.conversion_factor_volume if self.mass_tonnes_tier_2 is None else self.mass_tonnes_tier_2
                 air_dry_weight_start, air_dry_weight_end = yearly_emissions_calculation(mass_tonnes, self.hectares_start, self.hectares_end, self.extraction_height_start, self.extraction_height_end)
 
                 em_start = air_dry_weight_start * self.c_fraction_ref * 44 / 12
