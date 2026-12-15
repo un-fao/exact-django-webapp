@@ -77,6 +77,9 @@ class AnnexedModule(BaseModule):
     ef_n2o_rewetting_final: float
     ef_n2o_rewetting_final_tier_2: Optional[float]  # REWETTING EMISSIONS FINAL
     maximum_area_for_water_management: float
+    # Area not drained or rewetted, as entered; None derives it as the area that is not drained.
+    area_not_drained_start: Optional[float] = None
+    area_not_drained_end: Optional[float] = None
 
     def calculate_emissions(
         self,
@@ -358,15 +361,18 @@ class AnnexedModule(BaseModule):
                     raise e
 
             try:
-                area_not_drained_start = self.maximum_area_for_water_management - self.area_drained_start
-                area_not_drained_end = self.maximum_area_for_water_management - self.area_drained_end
+                derived_start = self.maximum_area_for_water_management - self.area_drained_start
+                derived_end = self.maximum_area_for_water_management - self.area_drained_end
+                area_not_drained_start = derived_start if self.area_not_drained_start is None else self.area_not_drained_start
+                area_not_drained_end = derived_end if self.area_not_drained_end is None else self.area_not_drained_end
 
-                if area_not_drained_start == self.maximum_area_for_water_management:
+                # Only land drained at the start can be rewetted.
+                if not self.area_drained_start:
                     area_rewet_final = 0
                     area_rewet_initial = 0
                 else:
                     area_rewet_initial = max(0, area_not_drained_end - area_not_drained_start - self.area_affected_by_action_end)
-                    area_rewet_final = max(0, area_not_drained_end - area_not_drained_start)
+                    area_rewet_final = min(self.area_drained_start, max(0, area_not_drained_end - area_not_drained_start))
 
                 ef_doc_rewetting_initial = self.ef_doc_rewetting_initial if self.ef_doc_rewetting_initial_tier_2 is None else self.ef_doc_rewetting_initial_tier_2
                 ef_co2_rewetting_initial = self.ef_co2_rewetting_initial if self.ef_co2_rewetting_initial_tier_2 is None else self.ef_co2_rewetting_initial_tier_2

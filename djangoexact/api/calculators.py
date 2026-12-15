@@ -6917,6 +6917,8 @@ class OrganicSoilCalculator(BaseCalculator):
             "ef_n2o_rewetting_final": self.rewetting_w.n2o,
             "ef_n2o_rewetting_final_tier_2": input.onsite_n2o_rewetting_t2_w,
             "maximum_area_for_water_management": self.area_affected_by_module,
+            "area_not_drained_start": input.area_not_drained_start,
+            "area_not_drained_end": input.area_not_drained_w,
             "delay": self.activity.delay,
         }
 
@@ -7015,6 +7017,8 @@ class OrganicSoilCalculator(BaseCalculator):
             "ef_n2o_rewetting_final": self.rewetting_wo.n2o,
             "ef_n2o_rewetting_final_tier_2": input.onsite_n2o_rewetting_t2_wo,
             "maximum_area_for_water_management": self.area_affected_by_module,
+            "area_not_drained_start": input.area_not_drained_start,
+            "area_not_drained_end": input.area_not_drained_wo,
             "delay": self.activity.delay,
         }
 
