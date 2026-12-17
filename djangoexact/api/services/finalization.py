@@ -75,7 +75,6 @@ def _needs_units(module) -> bool:
 def compute_module_results(module) -> dict:
     """Calculate a module's results in the shape the cache columns and the results endpoint use."""
     from api.calculators import CalculatorFactory, Result
-    from api.reports.cache import INVENTORY_SCHEMA_VERSION
     from api.serializers import DynamicResultFactory
 
     try:
@@ -98,8 +97,6 @@ def compute_module_results(module) -> dict:
         # Module-specific blocks next to the emissions (solid waste food-waste flows); the results serializer passes them through.
         data.update(getattr(calculator, "results_extra", {}))
         computed[key] = data
-    # Lets the cache checks tell these rows from ones written before a fix to the module's inventory.
-    computed["by_activity_by_gas"]["inventory_schema"] = INVENTORY_SCHEMA_VERSION
 
     computed["units"] = None
     math_w, math_wo = getattr(calculator, "math_w", None), getattr(calculator, "math_wo", None)
@@ -173,8 +170,6 @@ def freeze_project(project) -> int:
     analyst was looking at when finalizing; calculates otherwise. Must run in the same
     transaction that sets ``is_finalized``.
     """
-    from api.reports.cache import inventory_is_stale
-
     models = _models()
     finalize = models.FinalizedModuleResult.Source.FINALIZE
     rows = []
@@ -183,8 +178,6 @@ def freeze_project(project) -> int:
         if required is None:
             continue
         payload = _cache_payload(module)
-        if payload is not None and inventory_is_stale(module, payload["by_activity_by_gas"]):
-            payload = None  # Rows known to be wrong must not be frozen for good: recalculate.
         if payload is not None and (payload["units"] is not None or not _needs_units(module)):
             rows.append(_row(project, project.finalized_at, module, payload, finalize, module.last_cached_at, None))
         else:
@@ -284,38 +277,26 @@ def module_results(module, aggregate_by: BreakdownTypes, use_cache: bool = True)
     """
     frozen = frozen_result(module)
     if frozen is not None:
-        results = frozen.results(aggregate_by)
-        return _with_inventory_kind(results, aggregate_by, frozen.results_by_activity_by_gas), frozen
+        return _with_inventory_kind(frozen.results(aggregate_by), aggregate_by, frozen.results_by_activity_by_gas), frozen
 
     results = module.get_cached_results(by=aggregate_by) if use_cache else None
-    if results is not None:
-        results = _with_inventory_kind(results, aggregate_by, module.cached_results_by_activity_by_gas, module=module)
-    if results is None:
+    if results is None or module.cached_results_by_activity_by_gas is None:
         log.debug(f"Cache is invalid. Calculating results for module {module.pk}")
         computed = compute_module_results(module)
         module.cache_results(computed["total"], computed["by_activity"], computed["by_gas"], computed["by_activity_by_gas"])
-        results = computed[_BREAKDOWN_KEYS[aggregate_by]]
-    return results, None
+        return computed[_BREAKDOWN_KEYS[aggregate_by]], None
+    return _with_inventory_kind(results, aggregate_by, module.cached_results_by_activity_by_gas), None
 
 
-def _with_inventory_kind(results, by: BreakdownTypes, by_activity_by_gas, module=None):
-    """Results whose inventory rows all carry "kind", or None when a live cache must be recalculated.
+def _with_inventory_kind(results, by: BreakdownTypes, by_activity_by_gas):
+    """Results whose inventory rows all carry "kind".
 
-    Caches and frozen snapshots written before rows had "kind" are filled at read time, from the
-    by_activity_by_gas rows (which keep "activity") when the rows asked for are aggregated by gas or
-    activity. Nothing stored is rewritten. A live cache written before a fix to its module's inventory
-    rows is recalculated; frozen snapshots keep the numbers they were finalized with.
+    Snapshots and caches written before rows had "kind" are filled at read time from the
+    by_activity_by_gas rows, which always keep "activity". Nothing stored is rewritten.
     """
-    from api.reports.cache import inventory_is_stale
-
-    live = module is not None
     inventory = results.get("inventory") if isinstance(results, dict) else None
-    if not isinstance(inventory, list):
-        return results
-    rows = inventory if by == BreakdownTypes.ACTIVITY_GAS else (by_activity_by_gas or {}).get("inventory")
-    if live and (rows is None or inventory_is_stale(module, by_activity_by_gas)):
-        return None
-    if rows is None or all("kind" in row for row in inventory):
+    rows = (by_activity_by_gas or {}).get("inventory")
+    if not isinstance(inventory, list) or rows is None or all("kind" in row for row in inventory):
         return results
     return {**results, "inventory": inventory_breakdown(rows, by)}
 

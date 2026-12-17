@@ -291,7 +291,6 @@ class EntryCalculatorRollupTests(unittest.TestCase):
         self.assertEqual(_rows(source), [("Fuel", "CO2", 1.0)])
 
 
-
 class FloodedRiceSeasonRollupTests(unittest.TestCase):
     """FloodedRiceCalculator runs one season calculator per season: their inventories must reach its own."""
 
@@ -326,6 +325,7 @@ class FloodedRiceSeasonRollupTests(unittest.TestCase):
             calculator.calculate()  # a second run must not count the seasons twice
 
         self.assertEqual(_rows(calculator.inventory), [("CH4 Emitted Rice", "CH4", 14.0), ("Soil CO2 Change", "CO2", 500.0)])
+
 
 class OperationPhaseIrrigationInventoryTests(unittest.TestCase):
     """The irrigation operational phase built malformed InventoryPerGasPerActivity.
