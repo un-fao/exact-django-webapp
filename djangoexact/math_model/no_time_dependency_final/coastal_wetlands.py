@@ -192,8 +192,9 @@ class CoastalWetland(BaseModule):
                 )
                 self.result.yearly_emissions_by_sector_by_gas.append(soil_emission_set)
 
-                inventory_biomass = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=biomass_co2, activity=ActivityTypes.BIOMASS)
-                inventory_soil = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=soil_co2, activity=ActivityTypes.SOIL_CO2_CHANGE)
+                # Start stocks: the full biomass and 1m soil stocks of the whole module area, not what excavation removes.
+                inventory_biomass = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=biomass_co2 * self.maximum_area_for_water_management, activity=ActivityTypes.BIOMASS)
+                inventory_soil = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=soil_1m * 44 / 12 * self.maximum_area_for_water_management, activity=ActivityTypes.SOIL_CO2_CHANGE)
                 self.inventory.emissions_by_sector_by_gas.append(inventory_biomass)
                 self.inventory.emissions_by_sector_by_gas.append(inventory_soil)
                 pass

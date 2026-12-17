@@ -87,7 +87,9 @@ class FloodedRice(LandModule):
 
                 ch4_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.CH4, [Emission(e, GasTypes.CH4) for e in ch4_emitted_yearly], ActivityTypes.CH4_EMITTED_RICE, delay=self.delay)
                 self.result.yearly_emissions_by_sector_by_gas.append(ch4_emission_set)
-                inventory = InventoryPerGasPerActivity(GasTypes.CH4,ch4_emitted_total*self.hectares_start,ActivityTypes.CH4_EMITTED_RICE)
+                # Start-year emission: one season on the start hectares (ch4_emitted_total spans every year and hectare).
+                ch4_start = kg_methane_cultivation_period * self.hectares_start * self.methane_constant / 1000
+                inventory = InventoryPerGasPerActivity(GasTypes.CH4, ch4_start, ActivityTypes.CH4_EMITTED_RICE)
                 self.inventory.emissions_by_sector_by_gas(inventory)
             except Exception as e:
                 traceback.print_exc()
@@ -127,7 +129,9 @@ class FloodedRice(LandModule):
 
                     soil_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.CO2, [Emission(e, GasTypes.CO2) for e in soil_emissions_yearly], ActivityTypes.SOIL_CO2_CHANGE, delay=self.delay)
                     self.result.yearly_emissions_by_sector_by_gas.append(soil_emission_set)
-                self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CO2,0,ActivityTypes.SOIL_CO2_CHANGE))
+                # Minor seasons grow on the main season's land: its soil stock is counted once.
+                soil_stock = 0 if self.is_minor_season else self.soc_start * self.hectares_start * 44/12
+                self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CO2, soil_stock, ActivityTypes.SOIL_CO2_CHANGE))
             except Exception as e:
                 traceback.print_exc()
                 raise e
@@ -139,7 +143,7 @@ class FloodedRice(LandModule):
 
                     som_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.N2O, [Emission(e, GasTypes.N2O) for e in emissions_som_yearly], ActivityTypes.SOM, delay=self.delay)
                     self.result.yearly_emissions_by_sector_by_gas.append(som_emission_set)
-                inventory =  InventoryPerGasPerActivity(GasTypes.N2O,self.soc_start*self.hectares_start,ActivityTypes.SOM)
+                inventory =  InventoryPerGasPerActivity(GasTypes.N2O, 0, ActivityTypes.SOM)
                 self.inventory.emissions_by_sector_by_gas(inventory)
 
             except Exception as e:
