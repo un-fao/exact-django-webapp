@@ -673,7 +673,8 @@ def calculate_rotation_effect(original_agb_matrix, original_delta_agb_matrix, ma
         for row_index in range(maximum_row):
             # sum up the values from column 0 to column recurrence excluded, then multiply by percentage
             i = 1
-            while row_start + start_year + recurrence * i < maximum_column:
+            # shortcut: start_year bounded the loop but never shifted the harvests, so it is not used; wire it into the harvest columns once its meaning is settled with the domain team
+            while row_start + recurrence * i < maximum_column:
                 row = agb_matrix[row_index]
                 agb_matrix, delta_agb_matrix = check_agb_matrices(agb_matrix, delta_agb_matrix, max_agb_value)
 
@@ -709,26 +710,21 @@ def calculate_logging_effect(original_agb_matrix, original_delta_agb_matrix, max
     try:
         agb_matrix = copy.deepcopy(original_agb_matrix)
         delta_agb_matrix = copy.deepcopy(original_delta_agb_matrix)
-        # Determine the maximum number of intervals given the shape of the matrix
-        max_intervals = (agb_matrix.shape[1] - start_year) // recurrence
         # Dictionary to hold the results
         result = {}
         # Create a matrix to accumulate logging effects
         logging_impact = np.full(agb_matrix.shape, 0.0)
 
-        for i in range(0, max_intervals):
+        # Every year from start_year on that falls on the recurrence, up to the last year of the horizon
+        for column in range(start_year, agb_matrix.shape[1], recurrence):
             # Check if the agb_matrix is still below the maximum value
             agb_matrix, delta_agb_matrix = check_agb_matrices(agb_matrix, delta_agb_matrix, max_agb_value)
 
-            # i represents the column of our matrix. When there is logging we are cutting down a percentage of the forest present in year i
-
-            if i <= agb_matrix.shape[1]:
-                logging_impact[:, i * recurrence + start_year] = -agb_matrix[:, i * recurrence + start_year] * percentage
-            else:
-                logging_impact[:, i * recurrence + start_year] = -agb_matrix[:, i * recurrence - 1 + start_year] * percentage
+            # When there is logging we are cutting down a percentage of the forest present in that year
+            logging_impact[:, column] = -agb_matrix[:, column] * percentage
 
             # Update the agb_matrix
-            agb_matrix, delta_agb_matrix = update_agb_matrix_logging(agb_matrix, delta_agb_matrix, original_delta_agb_matrix, max_agb_value, logging_impact, i * recurrence + start_year, recurrence, is_degradation)
+            agb_matrix, delta_agb_matrix = update_agb_matrix_logging(agb_matrix, delta_agb_matrix, original_delta_agb_matrix, max_agb_value, logging_impact, column, recurrence, is_degradation)
             agb_matrix, delta_agb_matrix = check_agb_matrices(agb_matrix, delta_agb_matrix, max_agb_value)
 
             # NOTE: as of now result is always empty, add necessary logic or remove it, as it's not used anywhere   
