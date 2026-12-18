@@ -14,7 +14,7 @@ GWP_CH4 = 28.0
 GWP_N2O = 265.0
 
 
-def afforestation_with_rotation():
+def afforestation_with_rotation(**overrides):
     zeros = dict.fromkeys(
         [
             "soc_start_default", "soc_end_default", "fmg_start_default", "fmg_end_default", "flu_start_default", "flu_end_default",
@@ -23,8 +23,7 @@ def afforestation_with_rotation():
         ],
         0.0,
     )
-    forest = ForestManagement(
-        **zeros,
+    forest = ForestManagement(**{**zeros, **dict(
         implementation_time=1,
         capitalization_time=9,
         rate_type="linear",
@@ -65,7 +64,7 @@ def afforestation_with_rotation():
         nitrous_constant=GWP_N2O,
         methane_constant=GWP_CH4,
         mangrove_factor=1.0,
-    )
+    ), **overrides})
     forest.calculate_emissions()
     return forest
 

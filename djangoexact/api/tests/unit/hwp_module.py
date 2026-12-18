@@ -28,7 +28,8 @@ ROTATION = {
     "rotation_length_yrs_w": 2,
     "rotation_length_yrs_wo": 2,
     "rotation_percentage_biomass_for_energy_w": 0.2,
-    "rotation_percentage_biomass_for_energy_wo": 0.2,
+    # The energy share is what sets the scenarios apart: the rotation start year does not move the harvests.
+    "rotation_percentage_biomass_for_energy_wo": 0.4,
 }
 # Tier 2 growth pins the forest so the random test project climate cannot break the rotation math.
 GROWTH_T2 = {
