@@ -375,13 +375,21 @@ def build_template_context(
         for override in activity.t2_overrides
     })
 
-    # Indicator aggregates: frozen at finalization for a finalized project (SOC already a value).
-    if result.frozen_indicators is not None:
+    # Indicator aggregates cover only the activities the report was filtered to.
+    selected_names = {ar.title for ar in result.activity_results}
+    selected_by_name = {n: a for n, a in activities_by_name.items() if n in selected_names}
+    if result.frozen_indicators is not None and len(selected_by_name) == len(activities_by_name):
+        # Frozen at finalization for a finalized project (SOC already a value).
         indicators = result.frozen_indicators
         soc_value = indicators["soc"]
     else:
-        indicators = _compute_indicator_aggregates(activities_by_name, project)
-        soc_value = indicators["soc"].value if indicators["soc"] is not None else None
+        # Frozen indicators are project-wide, so a filtered finalized report recomputes them
+        # from the selected activities, whose modules cannot change after finalization.
+        indicators = _compute_indicator_aggregates(selected_by_name, project)
+        if result.frozen_indicators is not None:
+            soc_value = result.frozen_indicators["soc"]
+        else:
+            soc_value = indicators["soc"].value if indicators["soc"] is not None else None
 
     # Charts
     project_chart_base64, project_gases_chart_base64 = _build_chart_data(
