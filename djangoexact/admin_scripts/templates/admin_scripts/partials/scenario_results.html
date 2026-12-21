@@ -117,9 +117,10 @@
             {% for gap in gaps %}
             <li>
                 {{ gap.module_type }} / {{ gap.field }}: {{ gap.from_value|luc_label }} &rarr; {{ gap.to_value|luc_label }}
+                {% if gap.filters %}<span class="text-xs">(computed elsewhere, not for {% for key, values in gap.filters.items %}{{ key }}: {{ values|join:", " }}{% if not forloop.last %}; {% endif %}{% endfor %})</span>{% endif %}
                 <button type="button"
                         hx-post="{% url 'admin_scripts:htmx-enqueue-job' %}"
-                        hx-vals='{"module_type": "{{ gap.module_type }}", "attribute": "{{ gap.field }}", "from_value": "{{ gap.from_value }}", "to_value": "{{ gap.to_value }}"}'
+                        hx-vals='{"module_type": "{{ gap.module_type }}", "attribute": "{{ gap.field }}", "from_value": "{{ gap.from_value }}", "to_value": "{{ gap.to_value }}", "filters": "{{ gap.filters_json|default:"{}"|escapejs }}"}'
                         hx-target="closest li"
                         hx-swap="outerHTML"
                         class="ml-2 text-xs text-blue-600 hover:text-blue-800 underline">

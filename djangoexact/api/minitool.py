@@ -2435,8 +2435,14 @@ class PermutationComputer:
         stop_at: Optional[int] = None, is_coastal: bool = False,
         max_workers: Optional[int] = None, progress_callback=None,
         paired_keys: Optional[List[Tuple[str, str]]] = None,
+        context_filters: Optional[Dict[str, List[str]]] = None,
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-        """Compute permutations for a model"""
+        """Compute permutations for a model.
+
+        ``context_filters`` keeps only the climate/moisture/soil_type/region
+        names listed under those keys, so a scenario's slice is computed in
+        full instead of hoping a capped sample reaches it.
+        """
         import api.models as models
         import math
 
@@ -2484,6 +2490,17 @@ class PermutationComputer:
         )
 
         logger.info(f"Found {len(regions_with_countries)} regions with countries (out of {models.Region.objects.count()} total regions)")
+
+        if context_filters:
+            def _keep(obj, key):
+                return not context_filters.get(key) or obj.name in context_filters[key]
+
+            valid_climate_moistures = [
+                (c, m) for c, m in valid_climate_moistures if _keep(c, "climate") and _keep(m, "moisture")
+            ]
+            valid_soil_types = [s for s in valid_soil_types if _keep(s, "soil_type")]
+            regions_with_countries = [r for r in regions_with_countries if _keep(r, "region")]
+            logger.info(f"Context filters {context_filters} leave {len(valid_climate_moistures)} climate-moisture, {len(valid_soil_types)} soil and {len(regions_with_countries)} region values")
 
         # Update fields with validated dimensions
         fields.update(

@@ -1,4 +1,5 @@
 import io
+import json
 import re
 from datetime import datetime
 from functools import wraps
@@ -574,8 +575,6 @@ def htmx_run_scenario(request):
     if request.method != "POST":
         return HttpResponse("POST required", status=405)
 
-    import json
-
     scenario_index = request.POST.get("scenario_index", "0")
     prefix = f"scenario-{scenario_index}-"
 
@@ -605,13 +604,24 @@ def htmx_run_scenario(request):
             field = change["start"]["field"]
             from_val = change["start"]["value"]
             to_val = change["end"]["value"]
+            gap = {
+                "module_type": change["module_type"],
+                "field": field,
+                "from_value": from_val,
+                "to_value": to_val,
+                "filters": {},
+            }
+            # shortcut: the LUC slice has no climate/soil/region axes to narrow,
+            # so LUC only gets the whole-pair gap; extend if luc_compute grows them.
+            filters = {**global_filters, **change["filters"]}
             if detect_gap(change["module_type"], field, from_val, to_val):
-                gaps.append({
-                    "module_type": change["module_type"],
-                    "field": field,
-                    "from_value": from_val,
-                    "to_value": to_val,
-                })
+                gaps.append(gap)
+            elif (
+                filters and change["module_type"] != "LandUseChange"
+                and detect_gap(change["module_type"], field, from_val, to_val, filters)
+            ):
+                # The pair was computed, but not for the contexts these filters ask for.
+                gaps.append({**gap, "filters": filters, "filters_json": json.dumps(filters)})
 
         if gaps:
             context["gaps"] = gaps
@@ -651,12 +661,24 @@ def htmx_enqueue_job(request):
             '<div class="text-red-600 text-sm">Missing parameters.</div>'
         )
 
+    try:
+        filters = json.loads(request.POST.get("filters") or "{}")
+    except json.JSONDecodeError:
+        filters = None
+    if not (
+        isinstance(filters, dict)
+        and set(filters) <= {"region", "climate", "moisture", "soil_type"}
+        and all(isinstance(v, list) and all(isinstance(s, str) for s in v) for v in filters.values())
+    ):
+        return HttpResponse('<div class="text-red-600 text-sm">Invalid filters.</div>')
+
     job = enqueue_or_join(
         user=request.user,
         module_type=module_type,
         attribute=attribute,
         from_value=from_value,
         to_value=to_value,
+        filters=filters,
     )
 
     return render(request, "admin_scripts/partials/job_enqueued.html", {

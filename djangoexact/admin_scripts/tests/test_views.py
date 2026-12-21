@@ -2,6 +2,7 @@ import io
 
 from django.test import TestCase, Client
 from api.models import Climate, CustomUser, Moisture, SoilType
+from admin_scripts.models import ComputationJob
 from minitool.models import ChangeRecord
 
 
@@ -1392,6 +1393,49 @@ class HtmxRunScenarioContextTest(TestCase):
         self.assertTrue(payload["statistics"]["incomplete"])
         self.assertIsNone(payload["statistics"]["mean"])
         self.assertIn("scenario total is not computed", body)
+
+    def test_filtered_slice_without_records_offers_filtered_compute(self):
+        """Jam 5d83fa2d: the pair was computed, but not for the chosen region /
+        climate, so the page said "No matching records" with no way to compute."""
+        import json, html
+        from unittest import mock
+
+        response = self.client.post(
+            "/api/admin-scripts/compile-scenarios/htmx/run-scenario/",
+            {
+                "scenario_index": "0",
+                "scenario-0-change-0-module_type": "Grassland",
+                "scenario-0-change-0-field": "grassland_management_type",
+                "scenario-0-change-0-from_value": "Non-Degraded",
+                "scenario-0-change-0-to_value": "Improved Grassland",
+                "scenario-0-change-0-unit": "1",
+                "scenario-0-change-0-filter-climate": "Tropical",
+                "global_filter_region": "Central Africa",
+            },
+        )
+        body = response.content.decode("utf-8")
+        self.assertIn("not yet computed", body)
+        marker = "hx-vals='"
+        start = body.index(marker) + len(marker)
+        vals = json.loads(html.unescape(body[start:body.index("'", start)]))
+        expected = {"region": ["Central Africa"], "climate": ["Tropical"]}
+        self.assertEqual(json.loads(vals["filters"]), expected)
+
+        with mock.patch("admin_scripts.views.enqueue_or_join") as enqueue:
+            enqueue.return_value = ComputationJob(pk=1, filters_hash="x")
+            self.client.post("/api/admin-scripts/compile-scenarios/htmx/enqueue-job/", vals)
+        self.assertEqual(enqueue.call_args.kwargs["filters"], expected)
+
+        # Unfiltered, the pair has records: no gap.
+        self.assertNotIn("not yet computed", self._post_run_scenario().content.decode("utf-8"))
+
+    def test_enqueue_rejects_malformed_filters(self):
+        response = self.client.post("/api/admin-scripts/compile-scenarios/htmx/enqueue-job/", {
+            "module_type": "Grassland", "attribute": "a", "from_value": "b", "to_value": "c",
+            "filters": '{"region": "Central Africa"}',
+        })
+        self.assertIn("Invalid filters", response.content.decode("utf-8"))
+        self.assertFalse(ComputationJob.objects.exists())
 
     def test_invalid_unit_shows_error_instead_of_defaulting(self):
         import json, html
