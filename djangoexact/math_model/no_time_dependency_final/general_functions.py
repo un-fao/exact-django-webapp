@@ -709,8 +709,8 @@ def calculate_logging_effect(original_agb_matrix, original_delta_agb_matrix, max
     try:
         agb_matrix = copy.deepcopy(original_agb_matrix)
         delta_agb_matrix = copy.deepcopy(original_delta_agb_matrix)
-        # Determine the maximum number of intervals given the shape of the matrix
-        max_intervals = (agb_matrix.shape[1] - start_year) // recurrence
+        # Every year start_year + k * recurrence that falls inside the horizon, the last year included: 20 years every 8 cuts in 0, 8 and 16
+        max_intervals = -(-(agb_matrix.shape[1] - start_year) // recurrence)
         # Dictionary to hold the results
         result = {}
         # Create a matrix to accumulate logging effects
