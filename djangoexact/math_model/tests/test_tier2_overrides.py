@@ -81,5 +81,14 @@ def test_minor_season_tier_2_yield_overrides_default():
     assert total(annual(yield_minor_tier_2=6.0)) > total(annual())
 
 
+def test_displayed_residue_default_matches_the_value_used():
+    module = annual(residue_main_tier_2=None, residue_minor_tier_2=None)
+    # (2 t * 1000 * 0.9 d.m. * slope 1 + 0.5 kg intercept) / 1000
+    assert abs(module.ag_residue_main_tier_2_default - 1.8005) < 1e-9
+    assert abs(module.ag_residue_minor_tier_2_default - 1.8005) < 1e-9
+    shown = annual(residue_main_tier_2=1.8005, residue_minor_tier_2=1.8005)
+    assert abs(total(shown) - total(module)) < 1e-9
+
+
 def test_minor_season_tier_2_yield_counts_without_a_default():
     assert total(annual(yield_value_minor=None, yield_minor_tier_2=6.0)) > total(annual(yield_value_minor=None))
