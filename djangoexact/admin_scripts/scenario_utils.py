@@ -283,6 +283,7 @@ def _coverage(change):
             from_value=str(change["start"]["value"]),
             to_value=str(change["end"]["value"]),
             status=ComputationJob.Status.COMPLETED,
+            filters={},  # a filtered job covers one slice, not the grid
         )
         .exclude(coverage={})
         .order_by("-completed_at")

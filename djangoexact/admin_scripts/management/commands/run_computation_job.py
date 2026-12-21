@@ -104,6 +104,7 @@ class Command(BaseCommand):
             save_results=True,
             progress_callback=_update_progress,
             coverage=coverage,
+            filters=job.filters,
         )
         # The fork-based pool can leave the connection stale, as in _update_progress.
         from django.db import connection

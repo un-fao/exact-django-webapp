@@ -122,6 +122,7 @@ def compute_module_slice(
     save_results: bool = True,
     progress_callback=None,
     coverage: dict | None = None,
+    filters: dict | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Compute permutations for a single module type.
 
@@ -149,6 +150,9 @@ def compute_module_slice(
     coverage:
         Optional dict, filled with how much of the permutation grid was run
         (possible, with_effect, no_effect, errors, no_reference_data, capped).
+    filters:
+        Optional ``{"region"|"climate"|"moisture"|"soil_type": [names]}`` that
+        narrows the context grid. Ignored for LandUseChange.
 
     Returns
     -------
@@ -221,6 +225,7 @@ def compute_module_slice(
         max_workers=max_workers,
         progress_callback=progress_callback,
         paired_keys=paired_keys,
+        context_filters=filters,
     )
     if coverage is not None:
         coverage.update(getattr(permutation_computer, "last_coverage", {}))  # unset after Ctrl-C
