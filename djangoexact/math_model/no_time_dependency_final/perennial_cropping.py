@@ -126,8 +126,8 @@ class PerennialCropland(LandModule):
                 self.result.yearly_emissions_by_sector_by_gas.append(nitrous_emission_set)
                 self.result.yearly_emissions_by_sector_by_gas.append(methane_emission_set)
 
-                self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.N2O,0,ActivityTypes.RESIDUE_BURNING))
-                self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CH4,0,ActivityTypes.RESIDUE_BURNING))
+                self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.N2O, nitrous_component * self.hectares_start, ActivityTypes.RESIDUE_BURNING))
+                self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CH4, methane_component * self.hectares_start, ActivityTypes.RESIDUE_BURNING))
             except Exception as e:
                 traceback.print_exc()
 
