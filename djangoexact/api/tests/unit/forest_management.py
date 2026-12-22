@@ -128,6 +128,32 @@ class ForestManagementTestCase(base_module.BaseModuleTestCase):
         with self.assertRaisesMessage(ValueError, "missing land use type (start)"):
             ForestManagementCalculator(module).get_defaults()
 
+    def test_root_to_shoot_classes_follow_the_agb_stock(self):
+        # Review row 13: the classes were looked up with growth rates (t/ha/yr), always below the 125 tAGB/ha
+        # threshold, so stands above it got the small-stand ratio too.
+        from api.calculators import ForestManagementCalculator
+
+        climate = self.module.activity.climate_t2 or self.project.climate
+        lookup = {"climate": climate, "forest_type": self.module.forest_type, "region": self.project.country.region}
+        for land_use_type in self.land_use_types:
+            rows = list(ipcc_models.ForestManagementRootToShoot.objects.filter(**lookup, land_use_type=land_use_type).order_by("threshold"))
+            if len(rows) < 2 or rows[0].value == rows[-1].value:
+                continue  # the two classes must differ for the check to mean anything
+            models.ForestManagement.objects.filter(pk=self.module.pk).update(land_use_type_start=land_use_type, land_use_type_w=land_use_type, land_use_type_wo=land_use_type)
+            calculator = ForestManagementCalculator(models.ForestManagement.objects.get(pk=self.module.pk))
+            try:
+                calculator.calculate()
+            except ValueError:
+                continue  # other reference data missing for this land use type
+            break
+        else:
+            self.skipTest("no land use type with two distinct root-to-shoot classes and complete reference data")
+        low, high = rows[0], rows[-1]
+        for inputs in (calculator.inputs_start, calculator.inputs_w, calculator.inputs_wo):
+            self.assertEqual(inputs["bgb_ratio_under_threshold"], low.value)
+            self.assertEqual(inputs["bgb_ratio_over_threshold"], high.value)
+            self.assertEqual(inputs["bgb_ratio_threshold"], low.threshold or 0)
+
     def test_get_defaults(self):
         response = self.get_module_defaults(self.module, self.user)
         print(response.data)
