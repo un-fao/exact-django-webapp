@@ -7,7 +7,7 @@ from .general_functions import (
     compute_half_year_cumulative_n_year_maturity,
     compute_yearly_or_half_year_cumulative,
     som_emissions,
-    compute_yearly_delta,
+    compute_yearly_new_area,
 )
 from .ghg_emissions_classes import (
     ActivityTypes,
@@ -97,7 +97,8 @@ class Defo(BaseModule):
         # AUXILIARY VARIABLES FOR SOIL CALCULATION
         self.hectares_before_20, self.hectares_after_20 = compute_half_year_cumulative_n_year_maturity(0, self.area_deforested, self.implementation_time, self.capitalization_time, self.rate_type)
         self.total_hectares = compute_yearly_or_half_year_cumulative(self.area_deforested, 0, self.implementation_time, self.capitalization_time, self.rate_type)
-        self.delta_hectares = compute_yearly_delta(self.area_deforested, 0, self.implementation_time, self.capitalization_time, self.rate_type)
+        # Hectares cleared each year: the one-off biomass, DOM and fire losses follow them (all in year 1 for an immediate change).
+        self.delta_hectares = compute_yearly_new_area(self.area_deforested, self.implementation_time, self.capitalization_time, self.rate_type)
 
     def calculate_emissions(self):
         def calculate_biomass():
