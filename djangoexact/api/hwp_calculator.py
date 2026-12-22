@@ -59,6 +59,8 @@ class HarvestedWoodProductsCalculator(BaseCalculator):
         hwp: HarvestedWoodProducts = self.module
         co2 = {scenario: [] for scenario in SCENARIOS}
         stock = {scenario: [] for scenario in SCENARIOS}
+        # Wood the sources book as an emission at harvest: the pool takes it back as a removal (the Excel HWP_in row).
+        transfer = {scenario: [] for scenario in SCENARIOS}
         sources = []
 
         for source in hwp.sources:
@@ -84,6 +86,8 @@ class HarvestedWoodProductsCalculator(BaseCalculator):
                 for target in targets:
                     co2[target].append(line)
                     stock[target].append(line_stock)
+                    if math_module.HWP_INFLOW_ALREADY_EMITTED:
+                        transfer[target].append(inflow)
                     entry[f"inflow_{target}"] += sum(inflow)
                     entry[f"inflow_dm_{target}"] += sum(inflow) * 12 / 44 / math_module.HWP_INFLOW_CARBON_FRACTION
                     entry[f"pool_{target}"] += sum(line)
@@ -105,6 +109,8 @@ class HarvestedWoodProductsCalculator(BaseCalculator):
                 "sources": sources,
                 "stock_w": _sum(stock["w"]),
                 "stock_wo": _sum(stock["wo"]),
+                # tCO2 per year, aligned with the HWP_POOL line (delay years first).
+                **{f"transfer_{scenario}": [0.0] * self.activity.delay + _sum(transfer[scenario]) for scenario in SCENARIOS},
                 "warning": None if sources else "no_sources",
             }
         }

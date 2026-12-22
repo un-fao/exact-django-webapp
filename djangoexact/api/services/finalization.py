@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from djangoexact import __version__ as APP_VERSION
 from math_model.no_time_dependency_final.ghg_emissions_classes import BreakdownTypes
+from math_model.no_time_dependency_final.ghg_inventory_class import inventory_breakdown
 
 log = logging.getLogger("console")
 
@@ -276,15 +277,28 @@ def module_results(module, aggregate_by: BreakdownTypes, use_cache: bool = True)
     """
     frozen = frozen_result(module)
     if frozen is not None:
-        return frozen.results(aggregate_by), frozen
+        return _with_inventory_kind(frozen.results(aggregate_by), aggregate_by, frozen.results_by_activity_by_gas), frozen
 
     results = module.get_cached_results(by=aggregate_by) if use_cache else None
-    if results is None:
+    if results is None or module.cached_results_by_activity_by_gas is None:
         log.debug(f"Cache is invalid. Calculating results for module {module.pk}")
         computed = compute_module_results(module)
         module.cache_results(computed["total"], computed["by_activity"], computed["by_gas"], computed["by_activity_by_gas"])
-        results = computed[_BREAKDOWN_KEYS[aggregate_by]]
-    return results, None
+        return computed[_BREAKDOWN_KEYS[aggregate_by]], None
+    return _with_inventory_kind(results, aggregate_by, module.cached_results_by_activity_by_gas), None
+
+
+def _with_inventory_kind(results, by: BreakdownTypes, by_activity_by_gas):
+    """Results whose inventory rows all carry "kind".
+
+    Snapshots and caches written before rows had "kind" are filled at read time from the
+    by_activity_by_gas rows, which always keep "activity". Nothing stored is rewritten.
+    """
+    inventory = results.get("inventory") if isinstance(results, dict) else None
+    rows = (by_activity_by_gas or {}).get("inventory")
+    if not isinstance(inventory, list) or rows is None or all("kind" in row for row in inventory):
+        return results
+    return {**results, "inventory": inventory_breakdown(rows, by)}
 
 
 def _history_payload(module, finalized_at):

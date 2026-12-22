@@ -95,13 +95,15 @@ class ExcelRenderer:
                     raise
 
             self._write_results_sheet(wb[WS_RESULTS], "", "balance")
-            self._write_results_sheet(wb[WS_RESULTS_WITH], "_w", "flux")
-            self._write_results_sheet(wb[WS_RESULTS_WITHOUT], "_wo", "flux")
+            module_rows = {
+                sheet: self._write_results_sheet(wb[sheet], suffix, "flux")
+                for sheet, suffix in ((WS_RESULTS_WITH, "_w"), (WS_RESULTS_WITHOUT, "_wo"))
+            }
             self._write_results_summary(wb)
             self._write_shadow_price(wb)
             self._write_inventory(wb)
             self._write_indicators(wb)
-            write_scope_sheets(wb, self.result)
+            write_scope_sheets(wb, self.result, module_rows)
         except Exception as e:
             e.add_note("While writing the Excel file (all calculations succeeded)")
             raise
@@ -258,12 +260,12 @@ class ExcelRenderer:
 
     def _write_results_sheet(
         self, ws: pxl.worksheet.worksheet.Worksheet, suffix: str, total_label: str
-    ) -> None:
+    ) -> list[int]:
         """Write the header and category rows and the activity/module blocks of a Results-shaped sheet.
 
         ``suffix`` selects the data: "" is the balance, "_w" / "_wo" are the
         absolute fluxes of the with / without scenario. One writer for all three
-        keeps their layouts identical.
+        keeps their layouts identical. Returns each module's title row, in report order.
         """
         r = self.result
         agg = r.aggregated
@@ -290,29 +292,34 @@ class ExcelRenderer:
             for row, _, vals in category_rows:
                 ws.cell(row=row, column=col, value=vals[i])
 
+        module_rows = []
         for ar in r.activity_results:
             activity_row = ws.max_row + 1
             write_literal_cell(ws, activity_row, 1, str(ar.title)).fill = _ORANGE
             for mr in ar.module_results:
-                self._write_module_results(ws, mr.title, getattr(mr, "result_rows" + suffix), dur)
+                module_rows.append(self._write_module_results(ws, mr.title, getattr(mr, "result_rows" + suffix), dur))
             totals = getattr(ar, "total_emissions" + suffix)
             for i in range(dur):
                 v = totals[i] if i < len(totals) else 0
                 ws.cell(row=activity_row, column=i + DATA_COL_START, value=v).fill = _BEIGE
+        return module_rows
 
     def _write_module_results(
         self, ws: pxl.worksheet.worksheet.Worksheet, title: str, rows: list[ResultRow], dur: int
-    ) -> None:
+    ) -> int:
+        """Write a module's title row and result rows; returns the title row."""
         title_row = ws.max_row + 1
         write_literal_cell(ws, title_row, 1, str(title)).fill = _BLUE
 
+        row = title_row
         for rr in rows:
-            title_row += 1
-            write_literal_cell(ws, title_row, 1, rr.label)
+            row += 1
+            write_literal_cell(ws, row, 1, rr.label)
             vals = rr.yearly_values
             for i in range(dur):
-                ws.cell(row=title_row, column=i + DATA_COL_START,
+                ws.cell(row=row, column=i + DATA_COL_START,
                         value=vals[i] if i < len(vals) else 0)
+        return title_row
 
     def _write_module_metadata(
         self, ws_meta: pxl.worksheet.worksheet.Worksheet, mr: ModuleResult
@@ -534,7 +541,6 @@ class ExcelRenderer:
         if not data:
             return
         ws = wb.create_sheet(WS_INDICATORS)
-        headers = ["Indicator", "Unit", "With project", "Without project", "Value"]
         row = 1
         for group in data["groups"]:
             write_literal_cell(ws, row, 1, str(group["label"])).fill = _BLUE
@@ -543,17 +549,27 @@ class ExcelRenderer:
                 ws.cell(row=row, column=1, value="Not applicable to this project").fill = _BEIGE
                 row += 2
                 continue
-            for col, header in enumerate(headers, start=1):
-                ws.cell(row=row, column=col, value=header)
-            row += 1
-            series_rows = []
-            for item in group["indicators"]:
-                values = [str(item["label"]), item["unit"], item["with"], item["without"], item["value"]]
-                for col, value in enumerate(values, start=1):
-                    write_literal_cell(ws, row, col, value)
-                if item.get("series"):
-                    series_rows.append(item)
+            # Scenario indicators and single-value ones (such as FLW reductions) get a table each, so no
+            # column is left empty.
+            single = [item for item in group["indicators"] if item["with"] is None and item["without"] is None]
+            paired = [item for item in group["indicators"] if item not in single]
+            tables = (
+                (["Indicator", "Unit", "With project", "Without project"], paired, ("with", "without")),
+                (["Indicator", "Unit", "Value"], single, ("value",)),
+            )
+            for headers, items, keys in tables:
+                if not items:
+                    continue
+                if items is single and paired:
+                    row += 1
+                for col, header in enumerate(headers, start=1):
+                    ws.cell(row=row, column=col, value=header)
                 row += 1
+                for item in items:
+                    for col, value in enumerate([str(item["label"]), item["unit"], *(item[k] for k in keys)], start=1):
+                        write_literal_cell(ws, row, col, value)
+                    row += 1
+            series_rows = [item for item in group["indicators"] if item.get("series")]
             for item in series_rows:
                 row += 1
                 series = item["series"]
@@ -578,6 +594,8 @@ class ExcelRenderer:
                     row += 1
                     write_literal_cell(ws, row, 1, str(category["label"]))
                     for j, value in enumerate(matrix[key][i]):
-                        ws.cell(row=row, column=j + DATA_COL_START, value=value)
+                        cell = ws.cell(row=row, column=j + DATA_COL_START, value=value)
+                        if i == j:  # land that keeps its use, shaded as in the app
+                            cell.fill = _BEIGE
                 row += 1
             row += 1

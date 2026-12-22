@@ -3002,10 +3002,12 @@ class FloodedRiceCalculator(BaseCalculator):
 
     def calculate(self) -> Result:
         module: FloodedRice = self.data
+        self._reset_entry_calculators()
         self.results_w = MathResult(self.activity.implementation_years, self.activity.capitalization_years, self.activity.delay)
         self.results_wo = MathResult(self.activity.implementation_years, self.activity.capitalization_years, self.activity.delay)
 
-        r_w, r_wo = FloodedRiceSeasonCalculator(module).calculate()
+        # Seasons are tracked so that their inventories roll up into this calculator's (see BaseCalculator.inventory).
+        r_w, r_wo = self._track_entry_calculator(FloodedRiceSeasonCalculator, module).calculate()
 
         self.results_w += r_w
         self.results_wo += r_wo
@@ -3024,7 +3026,7 @@ class FloodedRiceCalculator(BaseCalculator):
 
         for season in minor_seasons:
             season: MinorSeasonFloodedRice
-            r_w, r_wo = FloodedRiceSeasonCalculator(season).calculate()
+            r_w, r_wo = self._track_entry_calculator(FloodedRiceSeasonCalculator, season).calculate()
             self.results_w += r_w
             self.results_wo += r_wo
 

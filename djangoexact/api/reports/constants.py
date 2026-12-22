@@ -28,6 +28,7 @@ SUMMARY_CATEGORY_ROWS = (
     ("CO2 in below-ground biomass (BGB)", "bgb_co2"),
     ("CO2 in biomass (AGB+BGB)", "biomass_co2"),
     ("CO2 in dead organic matter (litter and deadwood)", "dom_co2"),
+    ("CO2 from harvested wood (rotation and logging)", "hwp_co2"),
     ("CO2 in soils", "soil_co2"),
     ("Other CO2", "other_co2"),
     ("CH4", "ch4"),

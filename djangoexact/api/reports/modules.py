@@ -283,13 +283,44 @@ class HarvestedWoodProductsReport(BaseModuleReport):
         return ModuleResult(
             title=m.module_type.name,
             metadata_section_title="Harvested Wood Products",
-            result_rows=[ResultRow("CO2 from HWP pool (CRT 4.G)", self._extract(self.emissions_set, math_utils.ActivityTypes.HWP_POOL, math_utils.GasTypes.CO2))],
+            result_rows=self._pool_rows(),
             metadata_writes=mw,
             total_emissions=self._balance_total(),
             is_with=m.is_with(),
             is_without=m.is_without(),
             _inventory_items=self._inventory_items_from_module(m.activity.name),
         )
+
+    def _hwp_block(self) -> dict:
+        """The calculator's ``hwp`` results block; report runs that read emissions from the cache never ran it."""
+        extra = getattr(self.calculator, "results_extra", None)
+        if not extra:
+            extra = self.module.get_cached_results() or {}
+            if "transfer_w" not in extra.get("hwp", {}):
+                self.calculator.calculate()
+                extra = self.calculator.results_extra
+        return extra["hwp"]
+
+    def _pool_rows(self) -> list[ResultRow]:
+        """HWP_in (transfer into the pool, a removal), HWP_out (emissions from the pool) and their sum, HWP_net.
+
+        The sources book the transferred wood as an emission, which HWP_in cancels. The HWP_POOL line is HWP_net, so
+        the module total counts it once; HWP_out is the rest of it.
+        """
+        net = self._extract(self.emissions_set, math_utils.ActivityTypes.HWP_POOL, math_utils.GasTypes.CO2)
+        hwp = self._hwp_block()
+        transfer = {
+            "total_w": hwp["transfer_w"],
+            "total_wo": hwp["transfer_wo"],
+            "balance": [w - wo for w, wo in zip(hwp["transfer_w"], hwp["transfer_wo"])],
+        }[self.scenario]
+        into_pool = [-value for value in _add(_zeros(len(net)), transfer)][: len(net)]
+        out_of_pool = [n - i for n, i in zip(net, into_pool)]
+        return [
+            ResultRow("CO2 transferred into the HWP pool (HWP_in)", into_pool),
+            ResultRow("CO2 emitted from the HWP pool (HWP_out)", out_of_pool),
+            ResultRow("Net CO2 flux of the HWP pool (HWP_net = HWP_in + HWP_out, CRT 4.G; do not add to the rows above)", net),
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -989,13 +1020,13 @@ class OrganicSoilReport(BaseModuleReport):
         mw = [
             MetadataWrite(1, 1, "Hectares"),
             MetadataWrite(2, 1, "Type of land use"),
-            MetadataWrite(3, 1, "Are under drainage (ha)"),
-            MetadataWrite(4, 1, "% area of ditches (ha)"),
+            MetadataWrite(3, 1, "Area under drainage (ha)"),
+            MetadataWrite(4, 1, "Area of ditches (% of drained area)"),
             MetadataWrite(5, 1, "Fire on soil"),
             MetadataWrite(6, 1, "Soil fire periodicity"),
             MetadataWrite(7, 1, "% soil fire impact"),
             MetadataWrite(8, 1, "Area of peat extraction (ha)"),
-            MetadataWrite(9, 1, "Height of extraction (cm)"),
+            MetadataWrite(9, 1, "Height of extraction (cm/year)"),
             MetadataWrite(10, 1, "Peat used for energy (yes/no)"),
             MetadataWrite(11, 1, "Type of peat"),
             MetadataWrite(12, 1, "Peat density (t/m3)"),

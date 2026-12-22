@@ -994,6 +994,7 @@ class ActivityBuilderSerializer(serializers.Serializer):
     module_types = serializers.PrimaryKeyRelatedField(queryset=ModuleType.objects.all(), many=True, required=False)
     change_rate = serializers.PrimaryKeyRelatedField(queryset=ChangeRate.objects.all(), many=False, required=False)
     activity_id = serializers.PrimaryKeyRelatedField(queryset=Activity.objects.all(), many=False, required=False)
+    conditionality = serializers.ChoiceField(choices=Activity.Conditionality.choices, required=False, allow_null=True)
 
     def validate(self, data):
         if data.get("activity_id", None):
@@ -1056,6 +1057,7 @@ class ActivityBuilderSerializer(serializers.Serializer):
             soil_type_t2=self.validated_data.get("soil_type_t2", None),
             start_year_t2=self.validated_data.get("start_year_t2", None),
             last_year_of_accounting_t2=self.validated_data.get("last_year_of_accounting_t2", None),
+            conditionality=self.validated_data.get("conditionality", None),
             owner=self.context["request"].user,
         )
 
@@ -1347,6 +1349,8 @@ class ActivityBuilderSerializer(serializers.Serializer):
             # roles are swapped.
             self.sanitize_input_entries()
 
+            if "conditionality" in self.validated_data:
+                self.instance.conditionality = self.validated_data["conditionality"]
             self.instance.save()
 
             return self.instance
@@ -2094,6 +2098,37 @@ class OrganicSoilWriteSerializer(LandModuleSeralizer):
                 },
             },
         }
+
+    AREA_FIELDS = ("drainage_area", "area_not_drained", "peat_area")
+    AREA_TOLERANCE = 1e-6
+
+    def _activity_area(self):
+        """The area the calculator splits (LUC or parent module area), or None where it does not apply."""
+        if self.instance.land_use_change_id:
+            return self.instance.land_use_change.area
+        try:
+            parent, parent_type = utils.find_organic_soil_parent_module(self.instance)
+        except ValueError:
+            return None
+        # Under a Forest Management parent the calculator uses no area at all.
+        return None if parent_type.class_name == "ForestManagement" else parent.area
+
+    def validate(self, data):
+        if self.instance:
+            area = self._activity_area()
+            if area is not None:
+                combined = self.merge_instance_data(data, instance=self.instance)
+                errors = {}
+                for scenario in ("start", "w", "wo"):
+                    total = sum(combined.get(f"{name}_{scenario}") or 0 for name in self.AREA_FIELDS)
+                    if total > area + self.AREA_TOLERANCE:
+                        errors[f"drainage_area_{scenario}"] = (
+                            f"Area under drainage, area not drained or rewetted and area of peat extraction add up to {total:g} ha, "
+                            f"more than the activity area ({area:g} ha)."
+                        )
+                if errors:
+                    raise serializers.ValidationError(errors)
+        return super().validate(data)
 
     def is_ready(self, data, mandatory_fields, instance=None):
         combined_data = self.merge_instance_data(data, instance=instance)

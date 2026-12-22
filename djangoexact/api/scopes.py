@@ -47,24 +47,26 @@ class Scope(Enum):
     UNASSIGNED = "unassigned"
 
 
+DEFAULT_NOTE = (
+    "The default scope is based on the assumptions detailed above, and may be changed according to reporting needs."
+)
+
+
 @dataclass(frozen=True)
 class ScopeRule:
     """Scope of one flux.
 
-    `allowed` lists the scopes a user may pick (more than one means user-selectable) and always contains
-    `default`. `scope3_category` is the GHG Protocol Scope 3 category the flux falls in when booked as Scope 3.
+    `allowed` lists the scopes a user may pick and always contains `default`; the report also offers
+    "Outside scopes" on every flux.
     """
 
     default: Scope
     allowed: tuple[Scope, ...]
-    scope3_category: int | None = None
-    note: str = ""
+    note: str = DEFAULT_NOTE
 
     def __post_init__(self):
         if self.default not in self.allowed:
             raise ValueError(f"default {self.default} is not in allowed {self.allowed}")
-        if self.scope3_category is not None and Scope.SCOPE_3 not in self.allowed:
-            raise ValueError(f"scope3_category {self.scope3_category} set but Scope 3 is not allowed")
 
 
 # Declared in ActivityTypes but not emitted by any calculator, as of a grep of math_model, api/calculators.py and
@@ -147,13 +149,15 @@ DIRECT_ON_SITE = ScopeRule(Scope.SCOPE_1, ONLY_SCOPE_1)
 FOREST_RULE = ScopeRule(
     Scope.SCOPE_1,
     ONLY_SCOPE_1,
-    note="GHG Protocol LSR Standard v1.1 (2026) excludes forestry; scope taken from the team doc.",
+    note=(
+        "GHG Protocol LSR Standard v1.1 (2026) excludes forestry; here, forestry is included for completeness but "
+        "the scope may be changed to 'Outside scopes'."
+    ),
 )
 
 HARVESTED_WOOD_PRODUCT_RULE = ScopeRule(
     Scope.SCOPE_3,
     ONLY_SCOPE_3,
-    scope3_category=11,
     note=(
         "Product carbon storage (LSR v1.1 chapter 15), optional to report because LSR v1.1 excludes forestry. "
         "Wood used as fuel is accounted for in the energy modules."
@@ -163,7 +167,11 @@ HARVESTED_WOOD_PRODUCT_RULE = ScopeRule(
 FUEL_RULE = ScopeRule(
     Scope.SCOPE_1,
     SCOPE_1_OR_3,
-    note="Owned or controlled combustion is Scope 1; contracted equipment or services are Scope 3.",
+    note=(
+        "Owned or controlled combustion is Scope 1; contracted equipment or services are usually Scope 3. With "
+        "leased assets, the scope depends on the combination of lease type and the chosen control approach and "
+        "organizational and operational boundaries."
+    ),
 )
 
 ELECTRICITY_RULE = ScopeRule(
@@ -178,7 +186,6 @@ ELECTRICITY_RULE = ScopeRule(
 GRID_LOSS_RULE = ScopeRule(
     Scope.SCOPE_3,
     ONLY_SCOPE_3,
-    scope3_category=3,
     note="Transmission and distribution losses of the electricity in the row above.",
 )
 
@@ -213,9 +220,8 @@ DEFAULT_RULES: RuleTable = {
         (activity, None): ScopeRule(
             Scope.SCOPE_3,
             SCOPE_1_OR_3,
-            scope3_category=5,
             note=(
-                "Waste treated off site is Scope 3 category 5; on-site treatment is Scope 1. Only fossil CO2 is "
+                "Waste treated off site is Scope 3; on-site treatment is Scope 1. Only fossil CO2 is "
                 "computed for combustion."
             ),
         )
@@ -230,7 +236,6 @@ DEFAULT_RULES: RuleTable = {
     (ActivityTypes.OFFSITE_PEAT, None): ScopeRule(
         Scope.SCOPE_1,
         SCOPE_1_OR_3,
-        scope3_category=10,
         note="Depends on the peat's use (is_peat_for_energy is stored but not read by the calculation).",
     ),
     (ActivityTypes.COASTAL_WATERBODIES, None): ScopeRule(
@@ -242,8 +247,7 @@ DEFAULT_RULES: RuleTable = {
         (activity, None): ScopeRule(
             Scope.SCOPE_1,
             SCOPE_1_OR_3,
-            scope3_category=3,
-            note="LSR v1.1: hydropower reservoir emissions are Scope 3 category 3 for electricity purchasers.",
+            note="LSR v1.1: hydropower reservoir emissions are Scope 3 for electricity purchasers.",
         )
         for activity in (ActivityTypes.FLOODED_LAND_CH4, ActivityTypes.FLOODED_LAND_CO2)
     },
@@ -260,15 +264,13 @@ DEFAULT_RULES: RuleTable = {
     (ActivityTypes.ICE, None): ScopeRule(
         Scope.SCOPE_2,
         SCOPE_2_OR_3,
-        scope3_category=1,
-        note="Ice is assumed to be made with electricity (Scope 2); ice from a third party is Scope 3 category 1.",
+        note="Ice is assumed to be made with electricity (Scope 2); ice from a third party is Scope 3.",
     ),
     (ActivityTypes.CO2_FIELD, None): DIRECT_ON_SITE,
     (ActivityTypes.N20_FIELD, None): DIRECT_ON_SITE,
     (ActivityTypes.CO2_EQUIVALENT_VC, None): ScopeRule(
         Scope.SCOPE_3,
         ONLY_SCOPE_3,
-        scope3_category=1,
         note="Manufacturing of purchased inputs.",
     ),
     (ActivityTypes.FUEL, None): FUEL_RULE,
@@ -277,34 +279,37 @@ DEFAULT_RULES: RuleTable = {
     (ActivityTypes.NEW_IRRIGATION, None): ScopeRule(
         Scope.SCOPE_3,
         ONLY_SCOPE_3,
-        scope3_category=2,
         note="Capital goods.",
     ),
     (ActivityTypes.ROADS, None): ScopeRule(
         Scope.SCOPE_3,
         ONLY_SCOPE_3,
-        scope3_category=1,
-        note="Team doc: construction is purchased goods and services.",
+        note=(
+            "Following the GHG Protocol Scope 3 guidance, the construction of buildings etc. is usually classified "
+            "in Scope 3 as a capital good."
+        ),
     ),
     (ActivityTypes.PACKAGING, None): ScopeRule(
         Scope.SCOPE_3,
         SCOPE_1_OR_3,
-        scope3_category=1,
         note="Purchased packaging material; packaging made on site is Scope 1.",
     ),
     (ActivityTypes.STORAGE, None): ScopeRule(
         Scope.SCOPE_1,
         SCOPE_1_OR_3,
-        scope3_category=4,
-        note="Refrigerant leakage in owned storage is Scope 1; third-party warehousing is Scope 3 category 4.",
+        note=(
+            "Refrigerant leakage in owned storage is Scope 1; third-party warehousing is Scope 3. EX-ACT includes "
+            "mostly HFCs; CFCs and HCFCs (such as HCFC-22) are excluded from the scopes (GHG Protocol - A Corporate "
+            "Accounting and Reporting Standard [2004])."
+        ),
     ),
 }
 
 
-def _energy_with_scope3_category(category: int, when_scope_3: str) -> RuleTable:
-    """FUEL and ELECTRICITY rules of a value-chain entry whose outsourced energy use has a known Scope 3 category."""
+def _energy_with_note(when_scope_3: str) -> RuleTable:
+    """FUEL and ELECTRICITY rules of a value-chain entry, with a note on its outsourced energy use."""
     return {
-        (activity, None): replace(rule, scope3_category=category, note=f"{rule.note} {when_scope_3}")
+        (activity, None): replace(rule, note=f"{rule.note} {when_scope_3}")
         for activity, rule in ((ActivityTypes.FUEL, FUEL_RULE), (ActivityTypes.ELECTRICITY, ELECTRICITY_RULE))
     }
 
@@ -315,10 +320,10 @@ CLASS_OVERRIDES: dict[str, RuleTable] = {
             Scope.SCOPE_2, (Scope.SCOPE_2,), note="Always purchased electricity."
         ),
     },
-    "TransportEntry": _energy_with_scope3_category(4, "Third-party transport is Scope 3 category 4."),
-    "StorageEntry": _energy_with_scope3_category(4, "Third-party warehousing is Scope 3 category 4."),
-    "ProcessingEntry": _energy_with_scope3_category(1, "Outsourced processing is Scope 3 category 1."),
-    "PackagingEntry": _energy_with_scope3_category(1, "Outsourced packaging is Scope 3 category 1."),
+    "TransportEntry": _energy_with_note("Third-party transport is Scope 3."),
+    "StorageEntry": _energy_with_note("Third-party warehousing is Scope 3."),
+    "ProcessingEntry": _energy_with_note("Outsourced processing is Scope 3."),
+    "PackagingEntry": _energy_with_note("Outsourced packaging is Scope 3."),
 }
 
 

@@ -390,8 +390,9 @@ class Command(BaseCommand):
                 # Extract custom filter fields
                 filter_fields = self.extract_filter_fields(record, filter_columns)
 
-                # Get CSV row data if available
-                csv_row_data = record.get("csv_row_data", {})
+                # csv_row_data is part of the unique key: drop the computed total so a
+                # re-import updates the row instead of inserting a duplicate.
+                csv_row_data = {k: v for k, v in record.get("csv_row_data", {}).items() if k != "total"}
 
                 for change in record.get("changes", []):
                     field = change.get("field", "")

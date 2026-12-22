@@ -1164,7 +1164,16 @@ class WaterbodyDefaults(Defaults):
             mean_annual_t2_w_default=0,
             mean_annual_t2_wo_default=0,
             rd_t2_default=None,
+            **dict.fromkeys(self.RESERVOIR_AGE_EFS),
         )
+
+    # Read-only Tier 1 reservoir EFs by age class (kg CH4/ha/yr, t CO2-C/ha/yr): the calculation switches
+    # from the <= 20 y to the > 20 y values as the reservoir ages, so the single CH4 default above is not all of it.
+    RESERVOIR_AGE_EFS = {
+        "ch4_ef_age_le_20_default": "ch4_age_le_20",
+        "ch4_ef_age_gt_20_default": "ch4_age_gt_20",
+        "co2_c_ef_age_le_20_default": "co2_c_age_le_20",
+    }
 
     def get_defaults(self, calculate=False) -> dict:
         self.input: api.Waterbody
@@ -1173,15 +1182,18 @@ class WaterbodyDefaults(Defaults):
         defaults.get_defaults(calculate=calculate)
 
         alpha = {s: getattr(defaults, f"trophic_state_{s}").value for s in ("start", "w", "wo")}
+        age_efs = dict.fromkeys(self.RESERVOIR_AGE_EFS)
         if self.input.is_reservoir():
             ch4_ef = reservoirs.ch4_ef_at_start(self.input, defaults.reservoir_ef)
             rd_t2 = reservoirs.RD_DEFAULT
             alpha = {s: reservoirs.class_alpha(getattr(defaults, f"trophic_state_{s}")) for s in alpha}
+            age_efs = {name: getattr(defaults.reservoir_ef, field) for name, field in self.RESERVOIR_AGE_EFS.items()}
         else:
             ch4_ef = defaults.methane_emission_factor.value
             rd_t2 = None
 
         return _with_ranges(SimpleNamespace(
+            **age_efs,
             ch4_ef_t2_start_default=ch4_ef,
             ch4_ef_t2_w_default=ch4_ef,
             ch4_ef_t2_wo_default=ch4_ef,
@@ -1920,6 +1932,9 @@ class SolidWasteDefaults(Defaults):
     def __init__(self, input: calcs.Module):
         super().__init__(input)
         self.values = SimpleNamespace(**module_defaults(input))
+
+    def get_defaults(self, calculate=False) -> SimpleNamespace:
+        return self.values
 
 
 class HarvestedWoodProductsDefaults(Defaults):

@@ -150,9 +150,41 @@ class ExcelSheetTests(SimpleTestCase):
         self.assertEqual(wb.sheetnames, self.EXISTING_SHEETS + ["Indicators"])
         ws = wb["Indicators"]
         self.assertEqual([ws.cell(row=2, column=c).value for c in range(1, 6)],
-                         ["Indicator", "Unit", "With project", "Without project", "Value"])
+                         ["Indicator", "Unit", "With project", "Without project", None])
         self.assertEqual(ws.cell(row=3, column=1).value, "Area changing land use")
         self.assertEqual(ws.cell(row=3, column=3).value, 10)
+
+    def test_single_value_indicators_get_their_own_table(self):
+        data = {"groups": [{"id": "food_waste", "label": "Food loss and waste", "available": True, "data": None, "indicators": [
+            indicators.indicator("target", "Target", "t", with_=5),
+            indicators.indicator("reduction", "Reduction", "t", value=3),
+        ]}]}
+        renderer = ExcelRenderer(SimpleNamespace(indicators=data))
+        wb = renderer._manager.get_workbook()
+        renderer._write_indicators(wb)
+        ws = wb["Indicators"]
+        rows = [[ws.cell(row=r, column=c).value for c in range(1, 5)] for r in range(2, 7)]
+        self.assertEqual(rows, [
+            ["Indicator", "Unit", "With project", "Without project"],
+            ["Target", "t", 5, None],
+            [None, None, None, None],
+            ["Indicator", "Unit", "Value", None],
+            ["Reduction", "t", 3, None],
+        ])
+
+    def test_matrix_diagonal_is_shaded(self):
+        categories = [{"id": "forest", "label": "Forest"}, {"id": "cropland", "label": "Cropland"}]
+        data = {"groups": [{"id": "land_use_change_matrix", "label": "Matrix", "available": True, "indicators": [],
+                            "data": {"categories": categories, "with": [[5, 2], [0, 3]]}}]}
+        renderer = ExcelRenderer(SimpleNamespace(indicators=data))
+        wb = renderer._manager.get_workbook()
+        renderer._write_indicators(wb)
+        ws = wb["Indicators"]
+        start = next(r for r in range(1, 20) if ws.cell(row=r, column=1).value == "Forest")
+        filled = lambda r, c: ws.cell(row=r, column=c).fill.fgColor.rgb not in (None, "00000000")
+        self.assertTrue(filled(start, 2))
+        self.assertTrue(filled(start + 1, 3))
+        self.assertFalse(filled(start, 3))
 
     def test_no_indicators_leaves_workbook_unchanged(self):
         renderer = ExcelRenderer(SimpleNamespace(indicators=None))

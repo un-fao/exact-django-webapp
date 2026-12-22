@@ -103,8 +103,10 @@ jobs:
           # to the precomputed *.run.app host (every Cloud Run service in
           # fao-exact-review shares the URL hash 'mesob2hoya'), so the very first
           # deploy is reachable in a single pass rather than returning 400 until a
-          # second run. CORS falls back to the develop dev-frontend origin.
-          echo "CLOUDRUN_ALLOWED_HOSTS=${CLOUDRUN_ALLOWED_HOSTS:-exact-api-dev-mesob2hoya-ew.a.run.app}" >> "$GITHUB_ENV"
+          # second run. Cloud Run also serves the deterministic
+          # <service>-<project-number>.<region>.run.app URL; without it that URL
+          # returns Django's 400. CORS falls back to the develop dev-frontend origin.
+          echo "CLOUDRUN_ALLOWED_HOSTS=${CLOUDRUN_ALLOWED_HOSTS:-exact-api-dev-mesob2hoya-ew.a.run.app,exact-api-dev-741920004150.europe-west1.run.app}" >> "$GITHUB_ENV"
           echo "CLOUDRUN_CORS_ALLOWED_ORIGINS=${CLOUDRUN_CORS_ALLOWED_ORIGINS:-${CORS_ALLOWED_ORIGINS:-}}" >> "$GITHUB_ENV"
           echo "CLOUDRUN_BACKEND_BASE_URL=${CLOUDRUN_BACKEND_BASE_URL:-https://exact-api-dev-mesob2hoya-ew.a.run.app}" >> "$GITHUB_ENV"
 

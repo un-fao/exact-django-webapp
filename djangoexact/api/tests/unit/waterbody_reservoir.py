@@ -123,6 +123,10 @@ class WaterbodyReservoirTestCase(base_module.BaseModuleTestCase):
         defaults = WaterbodyDefaults(self.module).get_defaults()
         self.assertEqual(defaults.ch4_ef_t2_w_default, EF_LE_20)
         self.assertEqual(defaults.rd_t2_default, 0.09)
+        self.assertEqual(
+            (defaults.ch4_ef_age_le_20_default, defaults.ch4_ef_age_gt_20_default, defaults.co2_c_ef_age_le_20_default),
+            (EF_LE_20, EF_GT_20, CO2_C),
+        )
 
     def test_pond_results_unchanged(self):
         # Same inputs as pinned on develop @ 9dcc3d3b: start eutrophic (Table 7.11 alpha 10), w oligotrophic (0.7).

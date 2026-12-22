@@ -23,6 +23,17 @@ class ComputeLucSliceTest(TestCase):
             self.assertEqual(row["from_value"], "AnnualCropland#0")
             self.assertEqual(row["to_value"], "AnnualCropland#1")
 
+    def test_reports_coverage_of_the_combination_grid(self):
+        coverage = {}
+        data, errors = _compute_luc_slice(
+            from_value="AnnualCropland#0", to_value="AnnualCropland#1",
+            save_results=False, max_rows=1, coverage=coverage,
+        )
+        self.assertGreaterEqual(coverage["possible"], 1)
+        self.assertEqual(coverage["with_effect"] + coverage["no_effect"], len(data))
+        self.assertEqual(coverage["errors"], len(errors))
+        self.assertEqual(coverage["capped"], coverage["possible"] > 1)
+
     def test_rolls_back_fixtures_after_each_combo(self):
         before_luc = models.LandUseChange.objects.count()
         before_act = models.Activity.objects.count()

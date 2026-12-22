@@ -23,8 +23,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from admin_scripts.luc_permutations import display_value
-from admin_scripts.scenario_utils import _build_single_change_q, stats_for_scenario
-from minitool.models import ChangeRecord
+from admin_scripts.scenario_utils import ASSUMPTIONS, stats_for_scenario
 
 
 RUN_INFO_SHEET = "Run Info"
@@ -43,36 +42,39 @@ _MIN_COL_WIDTH = 10
 # Characters Excel forbids in a sheet name.
 _FORBIDDEN_SHEET_CHARS = set("[]:*?/\\")
 
+# Scenario-level values are sums over changes of units x per-unit statistic
+# (see stats_for_scenario); Count is the number of matched records.
+# The headline the team reads first (mean, median, P5-P95), then the rest
+# for analysts.
 _STAT_LABELS = (
     ("Count", "count", _INT_FMT),
-    ("Sum Total", "sum_total", _NUMBER_FMT),
     ("Mean", "mean", _NUMBER_FMT),
     ("Median", "median", _NUMBER_FMT),
+    ("P5", "p5", _NUMBER_FMT),
+    ("P95", "p95", _NUMBER_FMT),
     ("Min", "min", _NUMBER_FMT),
     ("Max", "max", _NUMBER_FMT),
     ("Std Dev", "std", _NUMBER_FMT),
     ("Q1", "q1", _NUMBER_FMT),
     ("Q3", "q3", _NUMBER_FMT),
     ("IQR", "iqr", _NUMBER_FMT),
-    ("CI 95%", "ci_95", _NUMBER_FMT),
-    ("CI 99%", "ci_99", _NUMBER_FMT),
 )
 
 _SUMMARY_HEADERS = (
     "Category",
     "Scenario Name",
     "Count",
-    "Sum Total",
     "Mean",
     "Median",
+    "P5",
+    "P95",
+    "Mean per Year",
     "Min",
     "Max",
     "Std Dev",
     "Q1",
     "Q3",
     "IQR",
-    "CI 95%",
-    "CI 99%",
 )
 
 _CHANGES_HEADERS = (
@@ -83,10 +85,19 @@ _CHANGES_HEADERS = (
     "To Value",
     "Unit",
     "Matched Records",
+    "Mean per Unit",
+    "Median per Unit",
+    "P5 per Unit",
+    "P95 per Unit",
+    "Mean per Unit per Year",
+    "Share Reducing Emissions",
+    "Contexts Possible",
+    "Contribution",
     "Climate",
     "Moisture",
     "Soil Type",
 )
+_PERCENT_FMT = "0%"
 
 
 def _safe_sheet_name(name: str, used: set[str]) -> str:
@@ -165,7 +176,9 @@ def _write_run_info(ws, scenarios, global_filters, requested_by, now) -> None:
         number_format=_INT_FMT,
     )
 
-    row = 5
+    _write_kv(ws, 4, "Results are", ASSUMPTIONS)
+
+    row = 6
     _write_block_title(ws, row, "GLOBAL FILTERS")
     row += 1
     if not global_filters:
@@ -191,13 +204,6 @@ def _write_summary(ws, summary_rows) -> None:
                 cell.number_format = _NUMBER_FMT
     ws.freeze_panes = "A2"
     _autosize(ws)
-
-
-def _matched_record_count(change: dict, global_filters: dict) -> int:
-    if not change.get("module_type"):
-        return 0
-    q = _build_single_change_q(change, global_filters)
-    return ChangeRecord.objects.filter(q).count()
 
 
 def _write_detail_sheet(ws, scenario: dict, stats: dict, global_filters: dict) -> None:
@@ -229,25 +235,67 @@ def _write_detail_sheet(ws, scenario: dict, stats: dict, global_filters: dict) -
     row += 1
     _write_header_row(ws, row, _CHANGES_HEADERS)
     row += 1
-    for i, change in enumerate(scenario.get("changes") or [], start=1):
+    # per_change lists the changes that have a module_type, in input order.
+    with_module = [c for c in scenario.get("changes") or [] if c.get("module_type")]
+    for i, (change, pc) in enumerate(zip(with_module, stats["per_change"]), start=1):
         filters = change.get("filters") or {}
         values = [
-            i,
-            change.get("module_type", ""),
-            (change.get("start") or {}).get("field", ""),
-            display_value((change.get("start") or {}).get("value", "")),
-            display_value((change.get("end") or {}).get("value", "")),
-            change.get("unit", "") or "",
-            _matched_record_count(change, global_filters),
-            _format_filter_value(filters.get("climate")),
-            _format_filter_value(filters.get("moisture")),
-            _format_filter_value(filters.get("soil_type")),
+            (i, _INT_FMT),
+            (change.get("module_type", ""), None),
+            ((change.get("start") or {}).get("field", ""), None),
+            (display_value((change.get("start") or {}).get("value", "")), None),
+            (display_value((change.get("end") or {}).get("value", "")), None),
+            (pc["unit"], None),
+            (pc["count"], _INT_FMT),
+            (pc["mean"], _NUMBER_FMT),
+            (pc["median"], _NUMBER_FMT),
+            (pc["p5"], _NUMBER_FMT),
+            (pc["p95"], _NUMBER_FMT),
+            (pc["mean_per_year"], _NUMBER_FMT),
+            (pc["share_reducing"], _PERCENT_FMT),
+            ((pc["coverage"] or {}).get("possible"), _INT_FMT),
+            (pc["contribution"], _NUMBER_FMT),
+            (_format_filter_value(filters.get("climate")), None),
+            (_format_filter_value(filters.get("moisture")), None),
+            (_format_filter_value(filters.get("soil_type")), None),
         ]
-        for c, val in enumerate(values, start=1):
+        for c, (val, fmt) in enumerate(values, start=1):
             cell = ws.cell(row=row, column=c, value=val)
-            if c in (1, 7):
-                cell.number_format = _INT_FMT
+            if fmt and val is not None:
+                cell.number_format = fmt
         row += 1
+
+    for i, pc in enumerate(stats["per_change"], start=1):
+        if not pc["count"]:
+            continue
+        row += 1
+        _write_block_title(ws, row, f"CHANGE {i}: {pc['label']}")
+        row += 1
+        if pc["drivers"]:
+            _write_header_row(ws, row, ("Input", "Gap in Mean", "Lowest", "Lowest Mean", "Highest", "Highest Mean"))
+            row += 1
+            for d in pc["drivers"]:
+                for c, val in enumerate((d["input"], d["spread"], d["lowest"], d["lowest_mean"], d["highest"], d["highest_mean"]), start=1):
+                    cell = ws.cell(row=row, column=c, value=val)
+                    if isinstance(val, float):
+                        cell.number_format = _NUMBER_FMT
+                row += 1
+            row += 1
+        for breakdown in pc["breakdowns"]:
+            _write_header_row(ws, row, (breakdown["title"], "Records", "Mean", "Median", "P5", "P95", "Share Reducing"))
+            row += 1
+            for g in breakdown["groups"]:
+                cells = (
+                    (g["group"], None), (g["count"], _INT_FMT), (g["mean"], _NUMBER_FMT),
+                    (g["median"], _NUMBER_FMT), (g["p5"], _NUMBER_FMT), (g["p95"], _NUMBER_FMT),
+                    (g["share_reducing"], _PERCENT_FMT),
+                )
+                for c, (val, fmt) in enumerate(cells, start=1):
+                    cell = ws.cell(row=row, column=c, value=val)
+                    if fmt and val is not None:
+                        cell.number_format = fmt
+                row += 1
+            row += 1
     _autosize(ws)
 
 
@@ -286,17 +334,17 @@ def build_scenarios_workbook(
             "Category": scenario.get("category", "") or "",
             "Scenario Name": scenario.get("scenario_name", "") or "Unnamed Scenario",
             "Count": stats.get("count", 0),
-            "Sum Total": stats.get("sum_total"),
             "Mean": stats.get("mean"),
             "Median": stats.get("median"),
+            "Mean per Year": stats["per_year"]["mean"],
             "Min": stats.get("min"),
             "Max": stats.get("max"),
             "Std Dev": stats.get("std"),
             "Q1": stats.get("q1"),
             "Q3": stats.get("q3"),
             "IQR": stats.get("iqr"),
-            "CI 95%": stats.get("ci_95"),
-            "CI 99%": stats.get("ci_99"),
+            "P5": stats.get("p5"),
+            "P95": stats.get("p95"),
         })
 
         sheet_name = _safe_sheet_name(scenario.get("scenario_name") or "Scenario", used_names)
