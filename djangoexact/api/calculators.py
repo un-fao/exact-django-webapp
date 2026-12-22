@@ -739,6 +739,8 @@ class LandModuleCalculator(BaseCalculator):
         self._apply_soc_som_rules()
 
         self.biomass_ef_start: ipcc.ForestTotalBiomass = ipcc.ForestTotalBiomass(value=0)
+        # Start biomass of land present at the start, whatever it becomes. Only feeds the inventory stock, never the emissions.
+        self.biomass_ef_start_stock: ipcc.ForestTotalBiomass = ipcc.ForestTotalBiomass(value=None)
 
         self.biomass_ef_start_w: ipcc.TotalBiomassAfterDefo = ipcc.TotalBiomassAfterDefo(value=0)
         self.biomass_ef_start_wo: ipcc.TotalBiomassAfterDefo = ipcc.TotalBiomassAfterDefo(value=0)
@@ -814,6 +816,12 @@ class LandModuleCalculator(BaseCalculator):
         self.flu_wo = get_flu_data(self.module_wo, self.climate, self.moisture, utils.ScenarioTypes.WITHOUT)
 
         if isinstance(self.module, BiomassModule) and not isinstance(self.module, Settlement) and not isinstance(self.module, ForestManagement):  # TODO: Incorporate SettlementEF with relevant IPCC tables
+            if self.module.is_start():
+                # Missing data leaves the stock out instead of blocking a calculation that does not use it.
+                try:
+                    self.biomass_ef_start_stock = self.module_start.get_biomass_ef(utils.ScenarioTypes.START) or self.biomass_ef_start_stock
+                except (exceptions.ValidationError, ValueError):
+                    pass
             if self.module.is_start() and self.module.is_with():
                 self.biomass_ef_start_w = self.module_start.get_biomass_ef(utils.ScenarioTypes.START)
             if self.module.is_start() and self.module.is_without():
@@ -1757,10 +1765,10 @@ class AnnualCropCalculator(LandModuleCalculator):
                 "ratio_bg_ag_minor": self.minor_n_estimation_factor_start.rs_t,
                 "n_content_bg_minor": self.minor_n_estimation_factor_start.n_bg_t,
                 "delay": self.activity.delay,
-                "biomass_start_default": self.biomass_ef_start_w.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_w.value,
                 "calculate_biomass": self.calculate_biomass_start_w,
-                "biomass_start_tier_2": self.module_w.biomass_t2_start,
+                "biomass_start_tier_2": self.module_start.biomass_t2_start,
                 "biomass_end_tier_2": self.module_w.biomass_t2_w,
                 "dm_content_main": self.n_estimation_factor_start.dry_matter if self.n_estimation_factor_start.dry_matter is not None else 1,
                 "dm_content_minor": self.minor_n_estimation_factor_start.dry_matter if self.minor_n_estimation_factor_start.dry_matter is not None else 1,
@@ -1821,7 +1829,7 @@ class AnnualCropCalculator(LandModuleCalculator):
                 "ratio_bg_ag_minor": self.minor_n_estimation_factor_start.rs_t,
                 "n_content_bg_minor": self.minor_n_estimation_factor_start.n_bg_t,
                 "delay": self.activity.delay,
-                "biomass_start_default": self.biomass_ef_start_wo.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_wo.value,
                 "calculate_biomass": self.calculate_biomass_start_wo,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -2792,7 +2800,7 @@ class FloodedRiceSeasonCalculator(LandModuleCalculator):
                 "straw_burnt": self.module.organic_amendment_type_start.name_en == "Straw Burnt",
                 "delay": self.activity.delay,
                 "ef_nitrous_som": self.som.value,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_w.value,
                 "calculate_biomass": self.calculate_biomass_start_w,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -2850,7 +2858,7 @@ class FloodedRiceSeasonCalculator(LandModuleCalculator):
                 "straw_burnt": self.module.organic_amendment_type_start.name_en == "Straw Burnt",
                 "delay": self.activity.delay,
                 "ef_nitrous_som": self.som.value,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_wo.value,
                 "calculate_biomass": self.calculate_biomass_start_wo,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -3123,7 +3131,7 @@ class GrasslandCalculator(LandModuleCalculator):
                 "fi_end_tier_2": module.fi_t2_w,
                 "delay": self.activity.delay,
                 "ef_nitrous_som": self.som.value,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_w.value,
                 "calculate_biomass": self.calculate_biomass_start_w,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -3171,7 +3179,7 @@ class GrasslandCalculator(LandModuleCalculator):
                 "fi_end_tier_2": module.fi_t2_wo,
                 "delay": self.activity.delay,
                 "ef_nitrous_som": self.som.value,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_wo.value,
                 "calculate_biomass": self.calculate_biomass_start_wo,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -7699,7 +7707,7 @@ class OtherLandCalculator(LandModuleCalculator):
                 "fi_start_tier_2": self.module_start.fi_t2_start,
                 "fi_end_tier_2": self.module_w.fi_t2_w,
                 "delay": self.activity.delay,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_w.value,
                 "calculate_biomass": self.calculate_biomass_start_w,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -7737,7 +7745,7 @@ class OtherLandCalculator(LandModuleCalculator):
                 "fi_start_tier_2": self.module_start.fi_t2_start,
                 "fi_end_tier_2": self.module_wo.fi_t2_wo,
                 "delay": self.activity.delay,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_wo.value,
                 "calculate_biomass": self.calculate_biomass_start_wo,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -7879,7 +7887,7 @@ class SetAsideCalculator(LandModuleCalculator):
                 "fi_start_tier_2": self.module_start.fi_t2_start,
                 "fi_end_tier_2": self.module_w.fi_t2_w,
                 "delay": self.activity.delay,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_w.value,
                 "calculate_biomass": self.calculate_biomass_start_w,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
@@ -7915,7 +7923,7 @@ class SetAsideCalculator(LandModuleCalculator):
                 "fi_start_tier_2": self.module_start.fi_t2_start,
                 "fi_end_tier_2": self.module_wo.fi_t2_wo,
                 "delay": self.activity.delay,
-                "biomass_start_default": self.biomass_ef_start.value,
+                "biomass_start_default": self.biomass_ef_start_stock.value,
                 "biomass_end_default": self.biomass_ef_wo.value,
                 "calculate_biomass": self.calculate_biomass_start_wo,
                 "biomass_start_tier_2": self.module_start.biomass_t2_start,
