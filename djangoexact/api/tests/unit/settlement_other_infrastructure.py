@@ -13,7 +13,7 @@ from django.apps import apps
 from rest_framework import status
 
 import api.models as models
-from api.calculators import SettlementCalculator
+from api.calculators import OtherInfrastructureCalculator, SettlementCalculator
 
 from . import base_module
 
@@ -65,6 +65,14 @@ class SettlementOtherInfrastructureTestCase(base_module.BaseModuleWithSubmoduleT
 
         self.assertAlmostEqual(total_w - land_only_w, AREA_M2_W * EF_KG_CO2_PER_M2 / KG_PER_TONNE)
         self.assertAlmostEqual(total_wo - land_only_wo, AREA_M2_WO * EF_KG_CO2_PER_M2 / KG_PER_TONNE)
+
+    def test_start_emission_factor_is_not_required(self):
+        self._set_infrastructure(EF_KG_CO2_PER_M2)
+        response = self.edit_module(self.infrastructure, self.user, {"ef_t2_start": None})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.infrastructure.refresh_from_db()
+        OtherInfrastructureCalculator(self.infrastructure).get_defaults()
+        self._settlement_balances()
 
     def test_zero_emission_factor_adds_nothing(self):
         self._set_infrastructure(0)
