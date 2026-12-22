@@ -236,7 +236,7 @@ DEFAULT_RULES: RuleTable = {
     (ActivityTypes.OFFSITE_PEAT, None): ScopeRule(
         Scope.SCOPE_1,
         SCOPE_1_OR_3,
-        note="Depends on the peat's use (is_peat_for_energy is stored but not read by the calculation).",
+        note="Horticultural peat; peat burned for energy (is_peat_for_energy) books no off-site CO2 here, it belongs to Energy.",
     ),
     (ActivityTypes.COASTAL_WATERBODIES, None): ScopeRule(
         Scope.SCOPE_1,

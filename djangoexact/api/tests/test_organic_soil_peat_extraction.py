@@ -23,7 +23,7 @@ LEGACY_PEAT_KEYS = {
     "ef_n2o_onsite_tier_2", "ef_doc_offsite_ref", "ef_doc_offsite_tier_2", "ef_ch4_offsite_ref", "ef_ch4_offsite_tier_2",
     "methane_constant", "nitrous_constant", "weight_peat", "mass_tonnes_tier_2", "conversion_factor_volume",
     "c_fraction_ref", "extraction_height_start", "extraction_height_end", "delay", "implementation_time",
-    "capitalization_time",
+    "capitalization_time", "peat_for_energy_start", "peat_for_energy_end",
 }
 
 
