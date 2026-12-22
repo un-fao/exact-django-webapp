@@ -6627,6 +6627,16 @@ class OrganicSoilCalculator(BaseCalculator):
         self.is_fire_used_w = False
         self.is_fire_used_wo = False
 
+    # Peat wildfires burn only the part of the area with that water regime; a prescribed fire burns all of it.
+    def fire_area(self, fire_type, drainage_area) -> float:
+        drained = min(drainage_area or 0, self.area_affected_by_module)
+        name = fire_type.name_en if fire_type is not None else None
+        if name == "Wildfire Drained Peat":
+            return drained
+        if name == "Wildfire Undrained Peat":
+            return self.area_affected_by_module - drained
+        return self.area_affected_by_module
+
     def get_defaults(self, calculate=False) -> dict:
         super().get_defaults(calculate)
 
@@ -6864,6 +6874,7 @@ class OrganicSoilCalculator(BaseCalculator):
             "fire_boolean_end": self.is_fire_used_w,
             "fire_periodicity_end": input.soil_fire_periodicity_w,
             "area_affected_by_action_end": self.area_affected_by_module,
+            "fire_area_end": self.fire_area(input.fire_type_w, input.drainage_area_w),
             "dry_matter_ref_fire": self.dry_matter_w.value if self.is_fire_used_w else None,
             "dry_matter_tier_2_fire": input.mean_dry_matter_t2_w,
             "percentage_area_burned_end": input.soil_fire_impact_percentage_w,
@@ -6962,6 +6973,7 @@ class OrganicSoilCalculator(BaseCalculator):
             "fire_boolean_end": self.is_fire_used_wo,
             "fire_periodicity_end": input.soil_fire_periodicity_wo,
             "area_affected_by_action_end": self.area_affected_by_module,
+            "fire_area_end": self.fire_area(input.fire_type_wo, input.drainage_area_wo),
             "dry_matter_ref_fire": self.dry_matter_wo.value if self.is_fire_used_wo else None,
             "dry_matter_tier_2_fire": input.mean_dry_matter_t2_wo,
             "percentage_area_burned_end": input.soil_fire_impact_percentage_wo,
