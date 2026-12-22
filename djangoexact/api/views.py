@@ -56,6 +56,7 @@ from .models import (
     ModuleType,
     Project,
     ProjectInvitation,
+    invalidate_module_caches,
     StatusType,
     Submodule,
     ProjectMembership,
@@ -2955,6 +2956,9 @@ def generic_module_viewset(model: Module):
 
             if hasattr(module, "land_use_change") and module.land_use_change is not None:
                 module.invalidate_luc_results()
+            elif isinstance(module, LandUseChange):
+                # The land modules calculate with the LUC's area and fire inputs, so their caches go stale too.
+                invalidate_module_caches(activity=module.activity)
 
             read_serializer = get_module_serializer(model)(instance=module, context={"request": request})
 
@@ -2983,6 +2987,9 @@ def generic_module_viewset(model: Module):
 
             if hasattr(module, "land_use_change") and module.land_use_change is not None:
                 module.invalidate_luc_results()
+            elif isinstance(module, LandUseChange):
+                # The land modules calculate with the LUC's area and fire inputs, so their caches go stale too.
+                invalidate_module_caches(activity=module.activity)
 
             read_serializer = get_module_serializer(model)(instance=module, context={"request": request})
 
