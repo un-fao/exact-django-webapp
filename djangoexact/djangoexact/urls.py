@@ -27,6 +27,7 @@ urlpatterns = [
     path("api/blog/", include("blog.urls")),
     path("api/minitool/", include("minitool.urls")),
     path("api/admin-scripts/", include("admin_scripts.urls")),
+    path("api/biodiversity-maps/", include("biodiversity_map.urls")),
     path("_ah/warmup", warmup),
     path("cron/recaps/", recap_sweep),
 ]

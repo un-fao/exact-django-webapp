@@ -119,6 +119,9 @@ spec:
               value: '$FIREBASE_MEASUREMENT_ID'
             - name: FIREBASE_SERVICE_ACCOUNT
               value: '$FIREBASE_SERVICE_ACCOUNT'
+            # Only the develop workflow sets it. Rendered empty elsewhere, which means off.
+            - name: BIODIVERSITY_MAP_ENABLED
+              value: '$BIODIVERSITY_MAP_ENABLED'
   traffic:
     - percent: 100
       latestRevision: true

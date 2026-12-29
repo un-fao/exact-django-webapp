@@ -109,6 +109,8 @@ jobs:
           echo "CLOUDRUN_ALLOWED_HOSTS=${CLOUDRUN_ALLOWED_HOSTS:-exact-api-dev-mesob2hoya-ew.a.run.app,exact-api-dev-741920004150.europe-west1.run.app}" >> "$GITHUB_ENV"
           echo "CLOUDRUN_CORS_ALLOWED_ORIGINS=${CLOUDRUN_CORS_ALLOWED_ORIGINS:-${CORS_ALLOWED_ORIGINS:-}}" >> "$GITHUB_ENV"
           echo "CLOUDRUN_BACKEND_BASE_URL=${CLOUDRUN_BACKEND_BASE_URL:-https://exact-api-dev-mesob2hoya-ew.a.run.app}" >> "$GITHUB_ENV"
+          # Prototype, on for dev only: the review workflow leaves it unset.
+          echo "BIODIVERSITY_MAP_ENABLED=${BIODIVERSITY_MAP_ENABLED:-true}" >> "$GITHUB_ENV"
 
       - name: Resolve image tags
         # github.run_number via env: so an attacker-influenced context value never
