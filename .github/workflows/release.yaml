@@ -1,0 +1,48 @@
+name: Release
+run-name: Release ${{ inputs.stage }} from ${{ github.ref_name }}${{ inputs.dry_run && ' (dry run)' || '' }}
+
+# How to release: docs/releasing.md
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: candidate goes to review, promote sends review's candidate to production, release sends a hotfix straight to production
+        type: choice
+        options:
+          - candidate
+          - promote
+          - release
+        default: candidate
+      version:
+        description: Use this version (for example 1.23.0) instead of the one worked out from the commits
+        type: string
+      dry_run:
+        description: Only show the version and the notes
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: write
+  deployments: read
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: 'Checkout Code'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Tag the release and start its deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          STAGE: ${{ inputs.stage }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bash .github/scripts/release.sh

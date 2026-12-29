@@ -1,0 +1,23 @@
+name: PR title
+
+# The title becomes the commit on main, and the next version is worked out from those commits.
+# Separate from ci.yaml because it also runs on edits: a CI job skipped on an edit would count as
+# passed and hide an earlier failure.
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check for a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|refactor|perf|docs|test|build|ci|chore|style|revert|deps)(\([^)]+\))?!?: .+'
+          [[ "$TITLE" =~ $re ]] || { echo "::error::The PR title must be a Conventional Commit, for example 'fix(api): keep the filter on reload'."; exit 1; }
