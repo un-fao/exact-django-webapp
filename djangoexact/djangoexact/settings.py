@@ -114,6 +114,7 @@ INSTALLED_APPS = [
     "ckeditor",
     "minitool",
     "admin_scripts",
+    "biodiversity_map",
     "corsheaders",
 ]
 
@@ -305,6 +306,8 @@ REST_FRAMEWORK = {
 # Auditlog Settings
 AUDITLOG_INCLUDE_ALL_MODELS = True
 AUDITLOG_EXCLUDE_TRACKING_FIELDS = ("created", "modified")
+# Each entry would hold a full copy of the map file.
+AUDITLOG_EXCLUDE_TRACKING_MODELS = ("biodiversity_map",)
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(hours=1),
@@ -398,3 +401,6 @@ JOB_NOTIFICATIONS_ENABLED = os.environ.get("JOB_NOTIFICATIONS_ENABLED", "").lowe
 # Projects whose (activities + module-type) count exceeds this are copied via a
 # background job instead of synchronously in the request. Small copies stay sync.
 PROJECT_COPY_ASYNC_THRESHOLD = int(os.environ.get("PROJECT_COPY_ASYNC_THRESHOLD", "40"))
+
+# Prototype: one biodiversity map per project. While off, /api/biodiversity-maps/ answers 404.
+BIODIVERSITY_MAP_ENABLED = os.environ.get("BIODIVERSITY_MAP_ENABLED", "").lower() in ("true", "1", "yes")

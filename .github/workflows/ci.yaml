@@ -190,6 +190,15 @@ jobs:
             ipcc \
             admin_scripts.tests
 
+      - name: Biodiversity map tests
+        # Runs on its own because the full suite above is disabled. It needs no
+        # reference data, and its settings skip the slow migrations. CI=true makes
+        # DB_NAME itself the test database, so without --keepdb Django would stop
+        # to ask before dropping it.
+        run: |
+          cd djangoexact
+          python manage.py test --settings biodiversity_map.ci_settings --keepdb biodiversity_map
+
       - name: Production config smoke check
         run: |
           cd djangoexact

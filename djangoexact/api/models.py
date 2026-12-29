@@ -853,15 +853,18 @@ class Project(Historical, DirtyFieldsMixin):
         self.locked_by = None
         self.save()
 
+    def has_expired_lock(self):
+        lock_expiration_time_minutes = ApplicationParameter.objects.get(name="project_lock_expiration_time_minutes").value
+
+        has_more_than_thirty_minutes_passed = self.lock_updated_at is not None and timezone.now() - self.lock_updated_at > timedelta(minutes=lock_expiration_time_minutes)
+        return self.is_locked and has_more_than_thirty_minutes_passed
+
     def _check_lock_expiration(self):
         """
         Checks if the project lock has expired and unlocks the project if it has been locked for more than 30 minutes.
         """
 
-        lock_expiration_time_minutes = ApplicationParameter.objects.get(name="project_lock_expiration_time_minutes").value
-
-        has_more_than_thirty_minutes_passed = self.lock_updated_at is not None and timezone.now() - self.lock_updated_at > timedelta(minutes=lock_expiration_time_minutes)
-        if self.is_locked and self.lock_updated_at and has_more_than_thirty_minutes_passed:
+        if self.has_expired_lock():
             self.unlock()
 
     def refresh_lock(self):

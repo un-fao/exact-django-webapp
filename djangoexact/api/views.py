@@ -162,6 +162,7 @@ from api.services import report_links
 from api.services.conditionality_results import AGGREGATE_CONDITIONALITY, aggregate_by_conditionality
 from api.services import energy_value_chain
 from api.services.project_invitations import InvitationNotAcceptableError, accept_invitation
+from biodiversity_map.models import BiodiversityMap
 
 logger = logging.getLogger("console")
 
@@ -686,6 +687,10 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
             ProjectTag.objects.filter(project=project).delete()
             ProjectFileAttachment.objects.filter(project=project).delete()
+            # Waits for a map save in progress and holds back later ones: a map added now would break the deletion.
+            # Not earlier: a Project.save() left waiting for the whole deletion would insert the project again.
+            Project.objects.select_for_update(no_key=True).filter(pk=project.pk).first()
+            BiodiversityMap.objects.filter(project=project).delete()
             cursor.execute("DELETE FROM api_project WHERE id = %s", [project.id])
 
         return True
