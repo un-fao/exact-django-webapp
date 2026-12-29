@@ -91,6 +91,17 @@ class GapDetectorTest(TestCase):
             "Non-Degraded", "Improved Grassland",
         )
         self.assertFalse(result)
+        # Computed, but not for the filtered contexts: still a gap there.
+        self.assertTrue(detect_gap(
+            "Grassland", "grassland_management_type",
+            "Non-Degraded", "Improved Grassland",
+            {"region": ["Central Africa"], "climate": ["Tropical"]},
+        ))
+        self.assertFalse(detect_gap(
+            "Grassland", "grassland_management_type",
+            "Non-Degraded", "Improved Grassland",
+            {"region": ["Africa"], "climate": ["Tropical"]},
+        ))
 
 
 class FiltersHashTest(TestCase):

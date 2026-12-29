@@ -37,7 +37,6 @@ fuels = [fuel for fuel in FuelType.objects.all()]
 moisture = [moisture for moisture in Moisture.objects.all()]
 soil_types = [soil for soil in SoilType.objects.all().exclude(active=False).exclude(name="Mineral").exclude(name="Organic")]
 countries = [country for country in Country.objects.all()]
-gw_potentials = [gw for gw in GlobalWarmingPotential.objects.all()]
 
 def_rate = ChangeRate.objects.get(name="linear")
 sm_gear_type = random.choice(sma_gear_types)
@@ -78,6 +77,20 @@ def get_factory_by_class_name(class_name):
     }
 
 
+def reference_country():
+    # Kenya has every per-country and per-region default the calculators read (rice and
+    # crop yields, grid electricity EF, Atwood, FRA stocks). A random pick could land in
+    # North America, which has no RiceYield row and crashes rice defaults: a real data gap
+    # that is out of scope for module tests.
+    return Country.objects.get(iso3="KEN")
+
+
+def latest_gwp():
+    # A random GWP set per build made minitool permutation totals noisy and unreproducible.
+    # AR6 is the current IPCC set; fall back to the newest row on DBs seeded without it.
+    return GlobalWarmingPotential.objects.filter(name__contains="(AR6)").first() or GlobalWarmingPotential.objects.order_by("-pk").first()
+
+
 class UserFactory(DjangoModelFactory):
     class Meta:
         model = User
@@ -94,15 +107,17 @@ class ProjectFactory(DjangoModelFactory):
     # executing_agency = factory.fuzzy.FuzzyText()
     # status = factory.fuzzy.FuzzyChoice(statuses)
 
-    implementation_years = factory.fuzzy.FuzzyInteger(5, 10)
-    start_year_of_activities = factory.fuzzy.FuzzyInteger(2024, 2024)
-    last_year_of_accounting = factory.fuzzy.FuzzyInteger(2050, 2050)
+    # Fixed by the EX-ACT team for minitool permutations: 1 year implementation +
+    # 19 years capitalization = 20 years (admin_scripts.scenario_utils labels results with this).
+    implementation_years = 1
+    start_year_of_activities = 2024
+    last_year_of_accounting = 2044
 
     # climate = selected_climate
     # moisture = factory.fuzzy.FuzzyChoice(moisture)
-    # country = factory.fuzzy.FuzzyChoice(countries)
+    country = factory.LazyFunction(reference_country)
     # soil_type = factory.fuzzy.FuzzyChoice(soil_types)
-    gw_potential = factory.fuzzy.FuzzyChoice(gw_potentials)
+    gw_potential = factory.LazyFunction(latest_gwp)
 
     # def __init__(self) -> None:
     #     super().__init__()
@@ -479,7 +494,7 @@ class WaterbodyFactory(DjangoModelFactory):
     area = 1
     status = READY
 
-    waterbody_type = factory.fuzzy.FuzzyChoice(WaterbodyType.objects.all())
+    waterbody_type = factory.fuzzy.FuzzyChoice(WaterbodyType.objects.filter(is_reservoir=False))
 
     trophic_type_start = factory.fuzzy.FuzzyChoice(trophic_types)
     trophic_type_w = factory.fuzzy.FuzzyChoice(trophic_types)

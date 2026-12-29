@@ -254,7 +254,7 @@ logger.exception(e)  # Full traceback
 
 ## Commit Conventions
 
-**Format:** Conventional Commits enforced by commitizen (`cz.toml` specifies `cz_conventional_commits`)
+**Format:** Conventional Commits, enforced on PR titles by `.github/workflows/pr-title.yaml`
 
 **Types:**
 - `feat:` - New feature (e.g., "feat(api): compute_module_slice routes LandUseChange")
@@ -269,7 +269,7 @@ logger.exception(e)  # Full traceback
 - Description: imperative mood, no period at end
 - Example: `fix(calculators): None-guard dm_content_minor for crops missing IPCC dry_matter`
 
-**Changelog:** Automatically updated on bump via `update_changelog_on_bump = true` in cz.toml
+**Changelog:** GitHub Releases; `CHANGELOG.md` stops at 1.22.4
 
 ---
 

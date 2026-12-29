@@ -74,7 +74,7 @@ Emission calculations must be correct and reproducible across all activity types
 - **Local environment**: dev sandbox has no Postgres/Docker; the full suite runs only in CI or on DB-equipped machines - py_compile is the only reliable local gate
 - **Data integrity**: JSON fixtures are never hand-edited; changes go through dump_reference_data with the PK-stability guard
 - **Compatibility**: public API contract and calculation results for currently-correct paths must not change - the WebApp frontend and existing user projects depend on both
-- **Workflow**: conventional commits (commitizen), feature branches off develop, PRs target develop; version numbers managed by tooling
+- **Workflow**: trunk-based, see docs/releasing.md: conventional commits, short-lived branches off main, squash-merged PRs into main; version numbers come from the release tags
 - **Style**: never use em-dashes anywhere in this repo (project rule)
 
 ## Key Decisions

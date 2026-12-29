@@ -17,7 +17,7 @@ By participating, you agree to abide by the [Code of Conduct](./CODE_OF_CONDUCT.
 ## Development Workflow
 
 1. **Fork & clone** the repository.
-2. **Create a feature branch** from `develop`: `git checkout -b feature/<short-name>`.
+2. **Create a feature branch** from `main`: `git checkout -b feature/<short-name>`.
 3. **Set up the local environment** per the [README](./README.md) Quick Start. Copy `djangoexact/.env.example` to `.env` and fill in the required variables — never commit real secrets.
 4. **Write tests** for new behavior and run `pytest` locally.
 5. **Run the linters** and security scans:
@@ -27,7 +27,9 @@ By participating, you agree to abide by the [Code of Conduct](./CODE_OF_CONDUCT.
    pip-audit -r djangoexact/requirements.txt
    ```
 6. **Commit** using clear, conventional messages (e.g., `fix: correct emission factor for livestock module`).
-7. **Open a pull request** against `develop`. Fill in the PR template describing the change, test coverage, and any migration notes.
+7. **Open a pull request** against `main`, describing the change, test coverage, and any migration notes. Write the PR title as a conventional commit: pull requests are squash-merged, the title becomes the commit, and the next version number is worked out from it.
+
+Merging deploys to the dev environment only. Everything on `main` ships with the next release, so keep unfinished work on its branch. Releases and hotfixes are described in [docs/releasing.md](./docs/releasing.md).
 
 ## Licensing of Contributions
 

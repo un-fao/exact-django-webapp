@@ -5,6 +5,9 @@
 ## Important Rules
 
 - Before doing any work, always endure that you're in the right branch relative to the work you're about to perform
+- `main` is the only long-lived branch, apart from `release/offline-tool`. Branch from `origin/main` and open PRs against `main`, with a Conventional Commit title
+- Production hotfixes start from the commit production runs, not from `main`. See `docs/releasing.md`
+- Never start the Release workflow or a deploy unless the user asks for that release
 
 ## Non-Interactive Shell Commands
 

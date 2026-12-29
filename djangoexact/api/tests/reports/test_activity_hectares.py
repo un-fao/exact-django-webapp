@@ -180,5 +180,28 @@ class TestActivityHectaresNoDoubleCount(unittest.TestCase):
         self.assertEqual(result.total_hectares_yearly, [10.0, 10.0, 10.0])
 
 
+class _BrokenReport(_FakeReport):
+    def compute_with_scenarios(self):
+        raise KeyError()
+
+
+class TestModuleFailureNamesModule(unittest.TestCase):
+    """A module failure must name the module and activity (shown in the async report email)."""
+
+    def _compute_broken(self, module_name="Livestock"):
+        module = _land_module(is_with=True, is_without=True, result=None)
+        module.module_type.name = module_name
+        report = BaseActivityReport(
+            project_report=MagicMock(duration=3, frozen=None), activity=_activity([module])
+        )
+        with patch("api.reports.registry.get_report_class", return_value=_BrokenReport):
+            with self.assertRaises(KeyError) as ctx:  # type unchanged: callers map it to 400/500
+                report.compute()
+        return ctx.exception
+
+    def test_note_names_module_and_activity(self):
+        self.assertEqual(self._compute_broken().__notes__, ["Module: Livestock (activity: Act)"])
+
+
 if __name__ == "__main__":
     unittest.main()

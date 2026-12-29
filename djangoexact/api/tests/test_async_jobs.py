@@ -119,6 +119,29 @@ class RunAsyncJobCommandTestCase(TestCase):
         self.assertEqual(job.status, AsyncJob.Status.FAILED)
         self.assertIn("boom", job.error_message)
 
+    def test_error_message_has_type_and_notes_when_exception_text_is_empty(self):
+        job = AsyncJob.objects.create(kind=AsyncJob.Kind.PROJECT_COPY, params={})
+        err = KeyError()
+        err.add_note("Module: Livestock (activity: A1)")
+        stub = _stub_handler_module("api.services.copy_jobs")
+        with mock.patch.dict(sys.modules, {"api.services.copy_jobs": stub}), \
+                mock.patch.object(services_pkg, "copy_jobs", stub, create=True):
+            with mock.patch("api.services.copy_jobs.run", side_effect=err):
+                self._run(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.error_message, "KeyError\nModule: Livestock (activity: A1)")
+
+    def test_not_ready_error_message_has_no_type_prefix(self):
+        from api.reports import NotReadyError
+        job = AsyncJob.objects.create(kind=AsyncJob.Kind.PROJECT_COPY, params={})
+        stub = _stub_handler_module("api.services.copy_jobs")
+        with mock.patch.dict(sys.modules, {"api.services.copy_jobs": stub}), \
+                mock.patch.object(services_pkg, "copy_jobs", stub, create=True):
+            with mock.patch("api.services.copy_jobs.run", side_effect=NotReadyError("Cannot calculate X")):
+                self._run(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.error_message, "Cannot calculate X")
+
     def test_skips_non_pending_job(self):
         job = AsyncJob.objects.create(
             kind=AsyncJob.Kind.REPORT, status=AsyncJob.Status.CANCELLED, params={},

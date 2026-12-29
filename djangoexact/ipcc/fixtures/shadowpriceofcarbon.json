@@ -4,8 +4,8 @@
     "pk": 1,
     "fields": {
       "year": 2017,
-      "min_value": 37.0,
-      "max_value": 75.0
+      "min_value": 48.165551007029926,
+      "max_value": 97.63287366289849
     }
   },
   {
@@ -13,8 +13,8 @@
     "pk": 2,
     "fields": {
       "year": 2018,
-      "min_value": 38.0,
-      "max_value": 77.0
+      "min_value": 49.46732265586857,
+      "max_value": 100.2364169605758
     }
   },
   {
@@ -22,8 +22,8 @@
     "pk": 3,
     "fields": {
       "year": 2019,
-      "min_value": 39.0,
-      "max_value": 78.0
+      "min_value": 50.76909430470722,
+      "max_value": 101.53818860941443
     }
   },
   {
@@ -31,8 +31,8 @@
     "pk": 4,
     "fields": {
       "year": 2020,
-      "min_value": 40.0,
-      "max_value": 80.0
+      "min_value": 52.07086595354586,
+      "max_value": 104.14173190709172
     }
   },
   {
@@ -40,8 +40,8 @@
     "pk": 5,
     "fields": {
       "year": 2021,
-      "min_value": 41.0,
-      "max_value": 82.0
+      "min_value": 53.37263760238451,
+      "max_value": 106.74527520476902
     }
   },
   {
@@ -49,8 +49,8 @@
     "pk": 6,
     "fields": {
       "year": 2022,
-      "min_value": 42.0,
-      "max_value": 84.0
+      "min_value": 54.67440925122315,
+      "max_value": 109.3488185024463
     }
   },
   {
@@ -58,8 +58,8 @@
     "pk": 7,
     "fields": {
       "year": 2023,
-      "min_value": 43.0,
-      "max_value": 86.0
+      "min_value": 55.9761809000618,
+      "max_value": 111.9523618001236
     }
   },
   {
@@ -67,8 +67,8 @@
     "pk": 8,
     "fields": {
       "year": 2024,
-      "min_value": 44.0,
-      "max_value": 87.0
+      "min_value": 57.27795254890045,
+      "max_value": 113.25413344896224
     }
   },
   {
@@ -76,8 +76,8 @@
     "pk": 9,
     "fields": {
       "year": 2025,
-      "min_value": 45.0,
-      "max_value": 89.0
+      "min_value": 58.5797241977391,
+      "max_value": 115.85767674663954
     }
   },
   {
@@ -85,8 +85,8 @@
     "pk": 10,
     "fields": {
       "year": 2026,
-      "min_value": 46.0,
-      "max_value": 91.0
+      "min_value": 59.88149584657774,
+      "max_value": 118.46122004431683
     }
   },
   {
@@ -94,8 +94,8 @@
     "pk": 11,
     "fields": {
       "year": 2027,
-      "min_value": 47.0,
-      "max_value": 94.0
+      "min_value": 61.18326749541639,
+      "max_value": 122.36653499083278
     }
   },
   {
@@ -103,8 +103,8 @@
     "pk": 12,
     "fields": {
       "year": 2028,
-      "min_value": 48.0,
-      "max_value": 96.0
+      "min_value": 62.48503914425503,
+      "max_value": 124.97007828851007
     }
   },
   {
@@ -112,8 +112,8 @@
     "pk": 13,
     "fields": {
       "year": 2029,
-      "min_value": 49.0,
-      "max_value": 98.0
+      "min_value": 63.78681079309368,
+      "max_value": 127.57362158618736
     }
   },
   {
@@ -121,8 +121,8 @@
     "pk": 14,
     "fields": {
       "year": 2030,
-      "min_value": 50.0,
-      "max_value": 100.0
+      "min_value": 65.08858244193232,
+      "max_value": 130.17716488386463
     }
   },
   {
@@ -130,8 +130,8 @@
     "pk": 15,
     "fields": {
       "year": 2031,
-      "min_value": 51.0,
-      "max_value": 102.0
+      "min_value": 66.39035409077097,
+      "max_value": 132.78070818154194
     }
   },
   {
@@ -139,8 +139,8 @@
     "pk": 16,
     "fields": {
       "year": 2032,
-      "min_value": 52.0,
-      "max_value": 105.0
+      "min_value": 67.69212573960961,
+      "max_value": 136.68602312805788
     }
   },
   {
@@ -148,8 +148,8 @@
     "pk": 17,
     "fields": {
       "year": 2033,
-      "min_value": 53.0,
-      "max_value": 107.0
+      "min_value": 68.99389738844826,
+      "max_value": 139.28956642573516
     }
   },
   {
@@ -157,8 +157,8 @@
     "pk": 18,
     "fields": {
       "year": 2034,
-      "min_value": 55.0,
-      "max_value": 109.0
+      "min_value": 71.59744068612555,
+      "max_value": 141.89310972341246
     }
   },
   {
@@ -166,8 +166,8 @@
     "pk": 19,
     "fields": {
       "year": 2035,
-      "min_value": 56.0,
-      "max_value": 112.0
+      "min_value": 72.89921233496422,
+      "max_value": 145.79842466992844
     }
   },
   {
@@ -175,8 +175,8 @@
     "pk": 20,
     "fields": {
       "year": 2036,
-      "min_value": 57.0,
-      "max_value": 114.0
+      "min_value": 74.20098398380286,
+      "max_value": 148.4019679676057
     }
   },
   {
@@ -184,8 +184,8 @@
     "pk": 21,
     "fields": {
       "year": 2037,
-      "min_value": 58.0,
-      "max_value": 117.0
+      "min_value": 75.50275563264151,
+      "max_value": 152.30728291412166
     }
   },
   {
@@ -193,8 +193,8 @@
     "pk": 22,
     "fields": {
       "year": 2038,
-      "min_value": 60.0,
-      "max_value": 120.0
+      "min_value": 78.1062989303188,
+      "max_value": 156.2125978606376
     }
   },
   {
@@ -202,8 +202,8 @@
     "pk": 23,
     "fields": {
       "year": 2039,
-      "min_value": 61.0,
-      "max_value": 122.0
+      "min_value": 79.40807057915744,
+      "max_value": 158.81614115831488
     }
   },
   {
@@ -211,8 +211,8 @@
     "pk": 24,
     "fields": {
       "year": 2040,
-      "min_value": 63.0,
-      "max_value": 125.0
+      "min_value": 82.01161387683473,
+      "max_value": 162.72145610483082
     }
   },
   {
@@ -220,8 +220,8 @@
     "pk": 25,
     "fields": {
       "year": 2041,
-      "min_value": 64.0,
-      "max_value": 128.0
+      "min_value": 83.31338552567338,
+      "max_value": 166.62677105134676
     }
   },
   {
@@ -229,8 +229,8 @@
     "pk": 26,
     "fields": {
       "year": 2042,
-      "min_value": 65.0,
-      "max_value": 131.0
+      "min_value": 84.61515717451202,
+      "max_value": 170.53208599786268
     }
   },
   {
@@ -238,8 +238,8 @@
     "pk": 27,
     "fields": {
       "year": 2043,
-      "min_value": 67.0,
-      "max_value": 134.0
+      "min_value": 87.21870047218931,
+      "max_value": 174.43740094437862
     }
   },
   {
@@ -247,8 +247,8 @@
     "pk": 28,
     "fields": {
       "year": 2044,
-      "min_value": 68.0,
-      "max_value": 137.0
+      "min_value": 88.52047212102796,
+      "max_value": 178.34271589089457
     }
   },
   {
@@ -256,8 +256,8 @@
     "pk": 29,
     "fields": {
       "year": 2045,
-      "min_value": 70.0,
-      "max_value": 140.0
+      "min_value": 91.12401541870526,
+      "max_value": 182.2480308374105
     }
   },
   {
@@ -265,8 +265,8 @@
     "pk": 30,
     "fields": {
       "year": 2046,
-      "min_value": 71.0,
-      "max_value": 143.0
+      "min_value": 92.4257870675439,
+      "max_value": 186.15334578392643
     }
   },
   {
@@ -274,8 +274,8 @@
     "pk": 31,
     "fields": {
       "year": 2047,
-      "min_value": 73.0,
-      "max_value": 146.0
+      "min_value": 95.0293303652212,
+      "max_value": 190.0586607304424
     }
   },
   {
@@ -283,8 +283,8 @@
     "pk": 32,
     "fields": {
       "year": 2048,
-      "min_value": 75.0,
-      "max_value": 149.0
+      "min_value": 97.63287366289849,
+      "max_value": 193.96397567695834
     }
   },
   {
@@ -292,8 +292,8 @@
     "pk": 33,
     "fields": {
       "year": 2049,
-      "min_value": 76.0,
-      "max_value": 153.0
+      "min_value": 98.93464531173714,
+      "max_value": 199.17106227231292
     }
   },
   {
@@ -301,8 +301,8 @@
     "pk": 34,
     "fields": {
       "year": 2050,
-      "min_value": 78.0,
-      "max_value": 156.0
+      "min_value": 101.53818860941443,
+      "max_value": 203.07637721882887
     }
   }
 ]

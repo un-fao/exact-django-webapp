@@ -17,7 +17,7 @@
       "name": "Wildfire Drained Peat",
       "name_en": "Wildfire Drained Peat",
       "name_fr": "Tourbe drainée brûlée",
-      "name_es": "Incendio forestal en Turba Drenada",
+      "name_es": "Incendio no controlado en turba drenada",
       "name_ru": "Торф, высушенный лесным пожаром"
     }
   },
@@ -28,7 +28,7 @@
       "name": "Wildfire Undrained Peat",
       "name_en": "Wildfire Undrained Peat",
       "name_fr": "Tourbe non drainée brûlée",
-      "name_es": "Incendio forestal en Turba sin drenar",
+      "name_es": "Incendio no controlado en turba no drenada",
       "name_ru": "Торф, не высушенный лесным пожаром"
     }
   }

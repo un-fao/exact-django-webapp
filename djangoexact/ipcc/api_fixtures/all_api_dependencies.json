@@ -7240,17 +7240,6 @@
   },
   {
     "model": "api.waterbodytype",
-    "pk": 5,
-    "fields": {
-      "name": "﻿Freshwater Pond",
-      "name_en": "﻿Freshwater Pond",
-      "name_fr": null,
-      "name_es": null,
-      "name_ru": null
-    }
-  },
-  {
-    "model": "api.waterbodytype",
     "pk": 1,
     "fields": {
       "name": "Freshwater Pond",
@@ -7896,7 +7885,7 @@
       "name": "Wildfire Undrained Peat",
       "name_en": "Wildfire Undrained Peat",
       "name_fr": null,
-      "name_es": "Incendio forestal en Turba sin drenar",
+      "name_es": "Incendio no controlado en turba no drenada",
       "name_ru": null
     }
   },
@@ -7907,7 +7896,7 @@
       "name": "Wildfire Drained Peat",
       "name_en": "Wildfire Drained Peat",
       "name_fr": null,
-      "name_es": "Incendio forestal en Turba Drenada",
+      "name_es": "Incendio no controlado en turba drenada",
       "name_ru": null
     }
   },

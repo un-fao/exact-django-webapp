@@ -20,6 +20,7 @@ no database: the calculator under test is a stub subclass that skips
 
 import os
 import unittest
+from unittest import mock
 
 import django
 
@@ -288,6 +289,42 @@ class EntryCalculatorRollupTests(unittest.TestCase):
         returned.add_emission(GasTypes.CH4, 99.0, ActivityTypes.FUEL)
 
         self.assertEqual(_rows(source), [("Fuel", "CO2", 1.0)])
+
+
+class FloodedRiceSeasonRollupTests(unittest.TestCase):
+    """FloodedRiceCalculator runs one season calculator per season: their inventories must reach its own."""
+
+    def test_flooded_rice_inventory_sums_the_main_and_minor_seasons(self):
+        seasons = {
+            "main": _inventory((GasTypes.CH4, 10.0, ActivityTypes.CH4_EMITTED_RICE), (GasTypes.CO2, 500.0, ActivityTypes.SOIL_CO2_CHANGE)),
+            "minor": _inventory((GasTypes.CH4, 4.0, ActivityTypes.CH4_EMITTED_RICE), (GasTypes.CO2, 0.0, ActivityTypes.SOIL_CO2_CHANGE)),
+        }
+
+        class FakeSeasonCalculator:
+            def __init__(self, season):
+                self.inventory = seasons[season.name]
+
+            def calculate(self):
+                return calculators.MathResult(1, 1, 0), calculators.MathResult(1, 1, 0)
+
+        minor = mock.Mock()
+        minor.name = "minor"
+        main = mock.Mock(pk=1)
+        main.name = "main"
+        main.minor_seasons.all.return_value = [minor]
+        main.activity.implementation_years, main.activity.capitalization_years, main.activity.delay = 1, 1, 0
+        calculator = calculators.FloodedRiceCalculator.__new__(calculators.FloodedRiceCalculator)
+        calculator.data = main
+        calculator.activity = main.activity
+        calculator._entry_calculators = []
+        for name in _StubCalculator.LEGACY_MATH_ATTRIBUTES:
+            setattr(calculator, name, None)
+
+        with mock.patch.object(calculators, "FloodedRiceSeasonCalculator", FakeSeasonCalculator):
+            calculator.calculate()
+            calculator.calculate()  # a second run must not count the seasons twice
+
+        self.assertEqual(_rows(calculator.inventory), [("CH4 Emitted Rice", "CH4", 14.0), ("Soil CO2 Change", "CO2", 500.0)])
 
 
 class OperationPhaseIrrigationInventoryTests(unittest.TestCase):

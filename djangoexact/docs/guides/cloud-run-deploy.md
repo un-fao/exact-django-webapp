@@ -8,9 +8,8 @@ additive pipeline. It covers the **review environment only**.
 
 What it does NOT do:
 
-- It does not touch App Engine. `djangoexact/app.yaml` and
-  `.github/workflows/deploy.yaml` are unmodified, and App Engine keeps
-  serving production exactly as it does today.
+- It does not touch App Engine, which serves production through
+  `djangoexact/app.yaml` and `.github/workflows/deploy.yaml`.
 - It does not own the computation job's environment. It rebuilds the
   `exact-computation-job` **image** on every deploy, so async reports and
   project copies run the same commit as the service, and it re-syncs
@@ -128,7 +127,7 @@ Cloud Run specific value never widens or narrows what App Engine sees.
 | `MEMORY_LIMIT` | variable | review environment | NEW, optional | Container memory limit. Defaults to `4Gi` |
 
 `BRANCH_NAME` and `IMAGE` are not repository variables: `BRANCH_NAME` is set
-inline by the workflow from `github.ref_name`, and `IMAGE` is derived from
+to `review` inline by the workflow, and `IMAGE` is derived from
 the resolved Artifact Registry tag. Neither needs to be configured by hand.
 
 **Warning:** no secret value above may contain an apostrophe. Every env
@@ -144,8 +143,8 @@ This follows the two-pass hostname path (recommended in "Ingress and
 allowed hosts" below), because the Cloud Run service's `*.run.app` hostname
 is not knowable until the service has deployed once.
 
-1. Dispatch the workflow manually (`workflow_dispatch`) rather than pushing
-   to `review`, so the first, throwaway run is deliberate.
+1. Dispatch the workflow manually on `main`. It has no push trigger; see
+   `docs/releasing.md` for how releases start it.
 2. Read the service URL from the job's `$GITHUB_STEP_SUMMARY` output
    (the "Report service URL" step).
 3. Set `CLOUDRUN_ALLOWED_HOSTS`, `CLOUDRUN_CORS_ALLOWED_ORIGINS` and
@@ -247,7 +246,7 @@ gcloud run services update-traffic $CLOUD_RUN_SERVICE_NAME \
 ```
 
 This is strictly better than the App Engine version juggling at
-`deploy.yaml:346`, which prunes old versions by count rather than shifting
+the end of the Deploy step in `deploy.yaml`, which prunes old versions by count rather than shifting
 traffic to a known-good revision by name.
 
 ## Known follow-ups
@@ -272,10 +271,5 @@ In the order they should be picked up:
    in.
 4. Run the container as a non-root user.
 5. Retire the "read credentials back out of App Engine" pattern in
-   `deploy.yaml:403-423` once the heredoc `$GITHUB_ENV` pattern proven here
+   `deploy.yaml` once the heredoc `$GITHUB_ENV` pattern proven here
    is applied to the computation Job as well.
-6. Double migration on `review`: a push to `review` now triggers both this
-   pipeline and the existing App Engine pipeline, and both run `migrate`
-   against the same database. Accepted knowingly for the review
-   environment only. If it proves noisy, give both workflows the same
-   `concurrency.group`, which is a one-line change to each.

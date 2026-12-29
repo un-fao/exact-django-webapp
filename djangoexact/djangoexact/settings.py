@@ -27,7 +27,8 @@ if app_mode:
     print(f"Running in {app_mode} mode")
     dotenv_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), "djangoexact", f".env.{app_mode}")
     load_dotenv(dotenv_file)
-    FRONTEND_URL = "https://exact.review.fao.org" if app_mode == "review" else "https://exact.apps.fao.org"
+    # Only production may link to the live frontend; local modes (development, test, ...) share review's.
+    FRONTEND_URL = "https://exact.apps.fao.org" if app_mode == "production" else "https://exact.review.fao.org"
 else:
     FRONTEND_URL = "https://exact.review.fao.org" if os.getenv("BRANCH_NAME") == "review" else "https://exact.apps.fao.org"
 
@@ -133,7 +134,6 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "auditlog.middleware.AuditlogMiddleware",
     "simple_history.middleware.HistoryRequestMiddleware",
-    "minitool.middleware.DatabaseConnectionMiddleware",  # Add connection cleanup middleware
 ]
 
 ROOT_URLCONF = "djangoexact.urls"
@@ -182,6 +182,8 @@ if os.getenv("GAE_APPLICATION", None):
             },
             "CONN_MAX_AGE": 0,  # Close connections immediately after use
             "ATOMIC_REQUESTS": False,  # Disable automatic transactions
+            # Cloud SQL managed pooling runs in transaction mode: a named cursor's FETCH can hit another backend.
+            "DISABLE_SERVER_SIDE_CURSORS": True,
         },
     }
 else:
@@ -210,6 +212,8 @@ else:
             "OPTIONS": _DB_OPTIONS,
             "CONN_MAX_AGE": 0,  # Close connections immediately after use
             "ATOMIC_REQUESTS": False,  # Disable automatic transactions
+            # Cloud SQL managed pooling runs in transaction mode: a named cursor's FETCH can hit another backend.
+            "DISABLE_SERVER_SIDE_CURSORS": True,
         },
     }
     if os.getenv("CI", "").lower() == "true":
@@ -218,6 +222,9 @@ else:
         # test_<name> database is used, so a local `manage.py test` can never
         # drop or flush the developer's real database.
         DATABASES["default"]["TEST"] = {"NAME": os.getenv("DB_NAME", default="$DB_NAME")}
+
+# Seeds the project groups' permissions, which no fixture or migration provides.
+TEST_RUNNER = "api.tests.runner.SeededTestRunner"
 
 DATABASE_ROUTERS = ["ipcc.db_router.AppSpecificDatabaseRouter", "api.db_router.AppSpecificDatabaseRouter"]
 

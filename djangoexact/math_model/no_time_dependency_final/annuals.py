@@ -66,14 +66,15 @@ class AnnualCropland(LandModule):
             if self.n_estimation_intercept_main is None:
                 raise ValueError("n_estimation_intercept_main is required if yield_value_main is provided")
 
-            self.ag_residue_main_tier_2_default = self.yield_main * self.n_estimation_slope_main + self.n_estimation_intercept_main
+            # IPCC 2019 eq. 11.7 works in kg d.m./ha; shown in t d.m./ha, same as calculate_emissions
+            self.ag_residue_main_tier_2_default = (self.yield_main * 1000 * self.dm_content_main * self.n_estimation_slope_main + self.n_estimation_intercept_main) / 1000
         if self.yield_value_minor is not None:
             if self.n_estimation_slope_minor is None:
                 raise ValueError("n_estimation_slope_minor is required if yield_value_minor is provided")
             if self.n_estimation_intercept_minor is None:
                 raise ValueError("n_estimation_intercept_minor is required if yield_value_minor is provided")
 
-            self.ag_residue_minor_tier_2_default = self.yield_minor * self.n_estimation_slope_minor + self.n_estimation_intercept_minor
+            self.ag_residue_minor_tier_2_default = (self.yield_minor * 1000 * self.dm_content_minor * self.n_estimation_slope_minor + self.n_estimation_intercept_minor) / 1000
 
     def calculate_emissions(self):
         def calculate_emissions_soil():
@@ -131,7 +132,7 @@ class AnnualCropland(LandModule):
 
         def calculate_minor_season_emissions():
             """Calculate methane and nitrous emissions for minor season"""
-            yield_value_minor = self.yield_value_minor * 1000 if self.yield_value_minor else None
+            yield_value_minor = self.yield_minor * 1000 if self.yield_minor else None
 
             # Calculate agricultural residue for minor season
             ag_residue_minor = (
@@ -165,11 +166,11 @@ class AnnualCropland(LandModule):
             # Calculate emissions for both seasons
             main_season_methane, main_season_nitrous = calculate_main_season_emissions()
 
-            if self.yield_value_minor is None:
+            if self.yield_minor is None:
                 minor_season_methane = 0
                 minor_season_nitrous = 0
             else:
-                # Calculate emissions for minor season only if yield_value_minor is provided
+                # Calculate emissions for minor season only if a minor yield (default or tier 2) is provided
                 minor_season_methane, minor_season_nitrous = calculate_minor_season_emissions()
 
             # Combine seasonal emissions

@@ -1,3 +1,5 @@
+Later versions are described in the [GitHub Releases](https://github.com/un-fao/exact-django-webapp/releases).
+
 ## 1.22.4 (2026-11-26)
 
 ### Fix
