@@ -44,13 +44,19 @@ def project_state_refusal(project, user):
 def save_map(project, user, content, base_revision):
     """Store `content` if `base_revision` is still the saved one. Returns the saved map, or None if it is not."""
     if base_revision == 0:
-        BiodiversityMap.objects.defer("file").get_or_create(project=project, defaults={"file": content, "revision": 1, "updated_by": user})
+        _, written = BiodiversityMap.objects.defer("file").get_or_create(
+            project=project, defaults={"file": content, "revision": 1, "updated_by": user}
+        )
     else:
-        BiodiversityMap.objects.filter(project=project, revision=base_revision).update(
+        written = BiodiversityMap.objects.filter(project=project, revision=base_revision).update(
             file=content, revision=F("revision") + 1, updated_by=user, updated_at=timezone.now()
         )
-    # Also finds the user's own earlier save when they send it again because its response was lost.
-    return BiodiversityMap.objects.defer("file").filter(project=project, revision=base_revision + 1, updated_by=user, file=content).first()
+    saved = BiodiversityMap.objects.defer("file").filter(project=project, revision=base_revision + 1, updated_by=user)
+    if not written:
+        # Finds the user's own earlier save when they send it again because its response was lost.
+        # Only then, because comparing sends the whole file to the database a second time.
+        saved = saved.filter(file=content)
+    return saved.first()
 
 
 class BiodiversityMapBaseView(APIView):

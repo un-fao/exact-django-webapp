@@ -190,6 +190,13 @@ class SaveTests(BiodiversityMapTestBase):
         self.assertEqual((bytes(saved.file), saved.revision, saved.updated_by), (map_file(b"second"), 2, self.owner))
         self.assertGreater(saved.updated_at, long_ago)
 
+    def test_a_save_sends_the_file_to_the_database_once(self):
+        for base_revision in (0, 1):
+            with self.subTest(base_revision=base_revision), CaptureQueriesContext(connection) as queries:
+                self.assertEqual(self.put(base_revision=base_revision).status_code, 200)
+            map_queries = [q["sql"] for q in queries if BiodiversityMap._meta.db_table in q["sql"]]
+            self.assertEqual(len([sql for sql in map_queries if '"file"' in sql]), 1, map_queries)
+
     def test_stale_save_is_refused_and_keeps_the_saved_map(self):
         self.store_map(revision=3, updated_by=self.viewer)
         for base_revision in (0, 2, 4, 10**30):
