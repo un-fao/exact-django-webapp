@@ -89,7 +89,7 @@ For the methodological background, see the bundled [EX-ACT user guide (PDF)](./E
 | Frontend assets | Webpack 5, Tailwind CSS 3, React (via `@tanstack/react-store`) |
 | Reports | WeasyPrint |
 | Database | PostgreSQL (production), SQLite (local minitool) |
-| Deployment | Google App Engine and Cloud Run, via Bitbucket Pipelines |
+| Deployment | Google App Engine and Cloud Run, via GitHub Actions |
 
 Under the hood, the application combines:
 
@@ -279,7 +279,7 @@ EX-ACT is deployed on **Google Cloud Platform**:
 - The web API runs on **App Engine Standard** (`djangoexact/app.yaml`).
 - Background jobs run on **Cloud Run**.
 - The database is **Cloud SQL for PostgreSQL**.
-- CI/CD is orchestrated through **Bitbucket Pipelines** (see `bitbucket-pipelines.yml`).
+- CI/CD runs on **GitHub Actions**. Every merge into `main` deploys to dev; review and production only change through the Release workflow. See [`docs/releasing.md`](./docs/releasing.md).
 
 Self-hosting is supported. The application is a standard Django project, so any platform that can run Django and serve static assets (Heroku, Render, Fly.io, a Docker host) will work, provided you supply a PostgreSQL database and the WeasyPrint system libraries.
 
@@ -292,11 +292,11 @@ Contributions are welcome and very much appreciated. Please read:
 
 In short:
 
-1. Fork the repository and create a feature branch from `develop`.
+1. Fork the repository and create a feature branch from `main`.
 2. Write tests for new behavior and run `pytest` locally.
 3. Run `bandit` and `pip-audit` before opening a PR.
 4. Use conventional commit messages (e.g., `fix: correct emission factor for livestock module`).
-5. Open a pull request against `develop` and fill in the PR template.
+5. Open a pull request against `main`. Its title must be a conventional commit too.
 
 By submitting a contribution, you agree to license it under AGPL-3.0-or-later.
 

@@ -20,6 +20,7 @@ import api.utilities as utils
 from api.services.organic_soil_peat import water_table_class_applies
 from api.models import CustomUser as User
 from django.utils.text import slugify
+from djangoexact import __version__
 
 from . import labels
 from .models import guided_step_format
@@ -4304,9 +4305,11 @@ class ProjectFileDownloadSerializer(serializers.Serializer):
 
 
 class APIStatusSerializer(serializers.ModelSerializer):
+    version = serializers.CharField(read_only=True, default=__version__)
+
     class Meta:
         model = APIHealth
-        fields = ["is_under_maintenance", "maintenance_end_time", "maintenance_message"]
+        fields = ["is_under_maintenance", "maintenance_end_time", "maintenance_message", "version"]
         ref_name = "APIStatus"
 
 

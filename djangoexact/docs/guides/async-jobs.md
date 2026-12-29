@@ -133,8 +133,8 @@ gcloud run jobs describe exact-computation-job --region=europe-west1 \
   --format="value(spec.template.spec.template.spec.containers[0].image)"
 ```
 
-Known gap: the review job's full env is still only written by `deploy.yaml`, which no
-longer triggers on `review`. A new env var the worker needs must be added to the review
+Known gap: the review job's full env was only ever written by `deploy.yaml`, which now
+deploys production only. A new env var the worker needs must be added to the review
 job by hand (`gcloud run jobs update --update-env-vars`) until that is automated.
 
 ## Report output and download

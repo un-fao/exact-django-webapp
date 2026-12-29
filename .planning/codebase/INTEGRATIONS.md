@@ -126,13 +126,10 @@
 - Configuration: `djangoexact/app.yaml` (templated by CI, not checked in with real values)
 
 **CI Pipeline:**
-- System: GitHub Actions (primary), Bitbucket Pipelines (legacy, commented in CLAUDE.md)
-- Workflow: `.github/workflows/deploy.yaml`
-- Trigger: Push to `main`, `review`, or `feature/id-responses` branches
-- Environment selection:
-  - `main` branch -> Production environment
-  - `review` branch -> Review environment
-  - Other -> Develop environment
+- System: GitHub Actions; release flow in `docs/releasing.md`
+- Dev: `deploy-cloudrun-develop.yaml`, on every push to `main`
+- Review: `deploy-cloudrun.yaml`, on a `vX.Y.Z-rc.N` tag
+- Production: `deploy.yaml`, on a `vX.Y.Z` tag (steps below)
 - Authentication: Workload Identity Federation (OIDC token exchange with GCP)
 - Steps:
   1. Checkout code (including LFS)

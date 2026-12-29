@@ -1,20 +1,23 @@
 name: Deploy Cloud Run (review)
 
-# Additive pipeline. .github/workflows/deploy.yaml still owns App Engine and is
-# untouched. Review only, never main: production must not have two pipelines
-# deploying and migrating against it.
+# Review only: .github/workflows/deploy.yaml owns production on App Engine, which
+# must not have two pipelines deploying and migrating against it.
+#
+# Manual only. The Release workflow starts it on a vX.Y.Z-rc.N tag; running it by
+# hand on main or a hotfix/* branch puts that branch on review until the next
+# candidate. See docs/releasing.md.
+run-name: Deploy ${{ github.ref_name }} to review
+
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - review
 
+# Not cancelled when a newer run starts: this workflow migrates the database.
 concurrency:
-  group: cloudrun-${{ github.ref_name }}
-  cancel-in-progress: true
+  group: cloudrun-review
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/hotfix/') || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-rc.'))
     # GitHub-hosted, same move as deploy.yaml: the self-hosted 'gcp-temporary'
     # label stopped registering runners on 2026-07-30 and every queued job on it
     # stalled. Authentication is Workload Identity Federation and the
@@ -32,7 +35,7 @@ jobs:
       # so the values stay byte-for-byte literal. Interpolating them through a
       # YAML env: block instead is what adds two characters to any value
       # containing a dollar sign or a backslash, which breaks psycopg2 auth.
-      # See .github/workflows/deploy.yaml:370-381 for the full history.
+      # See "Deploy/update Cloud Run Job" in deploy.yaml for the full history.
       - name: Export repository variables
         run: echo '${{ toJson(vars) }}' | jq -r 'to_entries[] | "\(.key)<<GHEOF\n\(.value)\nGHEOF"' >> "$GITHUB_ENV"
 
@@ -40,12 +43,6 @@ jobs:
         run: echo '${{ toJson(secrets) }}' | jq -r 'to_entries[] | "\(.key)<<GHEOF\n\(.value)\nGHEOF"' >> "$GITHUB_ENV"
 
       - name: Resolve deployment identifiers
-        # github context reaches the script through env: rather than being
-        # interpolated into the run body. A branch name is attacker-influenced
-        # input, so interpolating it directly would let it inject shell code
-        # (SAST: github context in a run step). Mirrors deploy.yaml.
-        env:
-          REF_NAME: ${{ github.ref_name }}
         run: |
           set -eu
           if [ -z "${PROJECT_ID:-}" ]; then
@@ -64,7 +61,9 @@ jobs:
           echo "REQUEST_TIMEOUT_SECONDS=${REQUEST_TIMEOUT_SECONDS:-300}" >> "$GITHUB_ENV"
           echo "CPU_LIMIT=${CPU_LIMIT:-2}" >> "$GITHUB_ENV"
           echo "MEMORY_LIMIT=${MEMORY_LIMIT:-4Gi}" >> "$GITHUB_ENV"
-          echo "BRANCH_NAME=$REF_NAME" >> "$GITHUB_ENV"
+          # Hardcoded (not github.ref_name): settings.py compares it against the
+          # literal "review" to pick FRONTEND_URL, and this runs on tags.
+          echo "BRANCH_NAME=review" >> "$GITHUB_ENV"
           # Cloud Run gets its own host settings so tightening or widening them
           # can never reach App Engine. These two fall back to the App Engine
           # values, which do not yet contain the *.run.app hostname; see the
@@ -83,7 +82,8 @@ jobs:
           echo "CLOUDRUN_BACKEND_BASE_URL=${CLOUDRUN_BACKEND_BASE_URL:-}" >> "$GITHUB_ENV"
 
       - name: Resolve image tags
-        # github.run_number via env: for the same reason as REF_NAME above.
+        # github.run_number via env: so a context value never reaches the run
+        # body directly (SAST: github context in a run step).
         env:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
@@ -94,6 +94,9 @@ jobs:
 
       - name: 'Checkout Code'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Stamp the version
+        run: bash .github/scripts/stamp-version.sh
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.9
@@ -196,13 +199,13 @@ jobs:
           DOCKER_BUILDKIT: '1'
         # Cloud Build stays bypassed: an org policy blocks the deploy service
         # account from the Cloud Build staging bucket, so the image is built with
-        # docker on the runner. Same rationale as deploy.yaml:353-357.
+        # docker on the runner. Same rationale as in deploy.yaml.
         run: |
           set -eu
           # collectstatic inside the image has to import settings.py, which
           # refuses to load without a parseable service account. This generates a
           # throwaway RSA credential for this build alone, exactly as the test job
-          # in deploy.yaml:61-89 does. It is written straight to a file and never
+          # in ci.yaml does. It is written straight to a file and never
           # printed, and it reaches the build over a BuildKit secret mount so it
           # is absent from every layer and from image history.
           python - <<'PYEOF' > /tmp/build_firebase_cred.txt
@@ -428,7 +431,7 @@ jobs:
         # from the service deployed above.
         #
         # deploy.yaml is the only place the job's full env is written and it now
-        # triggers on main only, so a push to review could never correct it.
+        # deploys production only, so a review deploy could never correct it.
         # That is how the job kept emailing a disabled App Engine hostname for
         # weeks after review moved to Cloud Run. This step closes that gap:
         # every review deploy re-asserts the sender's base URL.

@@ -1114,16 +1114,16 @@ In VS Code, the **Testing** sidebar discovers `pytest` tests automatically once 
 
 ### 8.2 Branching & Pull Requests
 
-- The default branch is `develop`. `main` is protected.
+- `main` is the default branch and is protected.
 - Branch naming: `feature/<short-name>`, `fix/<short-name>`, `chore/<short-name>`.
-- Pull requests target `develop`. The PR description should call out scope, test coverage, and migration notes.
+- Pull requests target `main` and are squash-merged, so the PR title must follow Conventional Commits too. The PR description should call out scope, test coverage, and migration notes.
 - Commit messages follow Conventional Commits (`fix:`, `feat:`, `chore:`, `docs:`). See more at: [Conventionalcommits](https://www.conventionalcommits.org/en/v1.0.0/)
 
 A typical change, end to end:
 
 ```bash
 # from: exact-django-webapp/ (anywhere in the repo is fine)
-git checkout develop
+git checkout main
 git pull --rebase
 git checkout -b fix/<short-name>
 
@@ -1133,9 +1133,9 @@ git commit -m "fix: short description of what changed"
 git push -u origin fix/<short-name>
 ```
 
-Then open a pull request against `develop` from the GitHub UI or with `gh pr create`. If your change touches the database, run `makemigrations`, commit the generated migration file alongside your code, and mention it in the PR description.
+Then open a pull request against `main` from the GitHub UI or with `gh pr create`. If your change touches the database, run `makemigrations`, commit the generated migration file alongside your code, and mention it in the PR description.
 
-> This section is intentionally brief for now. A fuller contribution guide - review expectations, CI checks, and the release flow - will follow. Until then, if any step here blocks you, ask the project lead.
+Releases, hotfixes and rollbacks are described in [releasing.md](./releasing.md).
 
 ### 8.3 Fixtures & Reference Data
 

@@ -1,7 +1,7 @@
-name: Deploy Cloud Run (develop)
+name: Deploy Cloud Run (dev)
 
-# Additive dev pipeline, sibling of deploy-cloudrun.yaml (review). It builds the
-# develop branch and deploys it as a SEPARATE Cloud Run service
+# Dev pipeline, sibling of deploy-cloudrun.yaml (review). Every merge into main
+# deploys here, to the 'develop' GitHub environment, as a SEPARATE Cloud Run service
 # (exact-api-dev) in the same fao-exact-review project, connected through the
 # /cloudsql socket to the dev database exact_dev, a copy of review's `exact` on
 # the same instance (docs/setup-guide.md, section 4.2).
@@ -13,13 +13,13 @@ name: Deploy Cloud Run (develop)
 # review computation job (exact-computation-job), or the review database. It
 # migrates exact_dev before deploying, and the migrate step refuses to run
 # against any other database: the 'develop' environment pointed at review's
-# `exact` until 2026-11, and a develop migration applied there would ship
+# `exact` until 2026-11, and an unreleased migration applied there would ship
 # unreviewed schema changes to review.
 on:
   workflow_dispatch:
   push:
     branches:
-      - develop
+      - main
 
 concurrency:
   group: cloudrun-develop-${{ github.ref_name }}
@@ -39,7 +39,7 @@ jobs:
       # so the values stay byte-for-byte literal. Interpolating them through a
       # YAML env: block instead is what adds two characters to any value
       # containing a dollar sign or a backslash, which breaks psycopg2 auth.
-      # See .github/workflows/deploy.yaml:370-381 for the full history.
+      # See "Deploy/update Cloud Run Job" in deploy.yaml for the full history.
       - name: Export repository variables
         run: echo '${{ toJson(vars) }}' | jq -r 'to_entries[] | "\(.key)<<GHEOF\n\(.value)\nGHEOF"' >> "$GITHUB_ENV"
 
@@ -129,6 +129,9 @@ jobs:
 
       - name: 'Checkout Code'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Stamp the version
+        run: bash .github/scripts/stamp-version.sh
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.9
@@ -225,13 +228,13 @@ jobs:
           DOCKER_BUILDKIT: '1'
         # Cloud Build stays bypassed: an org policy blocks the deploy service
         # account from the Cloud Build staging bucket, so the image is built with
-        # docker on the runner. Same rationale as deploy.yaml:353-357.
+        # docker on the runner. Same rationale as in deploy.yaml.
         run: |
           set -eu
           # collectstatic inside the image has to import settings.py, which
           # refuses to load without a parseable service account. This generates a
           # throwaway RSA credential for this build alone, exactly as the test job
-          # in deploy.yaml:61-89 does. It is written straight to a file and never
+          # in ci.yaml does. It is written straight to a file and never
           # printed, and it reaches the build over a BuildKit secret mount so it
           # is absent from every layer and from image history.
           python - <<'PYEOF' > /tmp/build_firebase_cred.txt
