@@ -599,3 +599,66 @@ class TestIndicatorLabelsFollowReportLanguage(unittest.TestCase):
 
         self.assertEqual(result["large_fishery_data"]["name"], "Pesca industrial")
         self.assertEqual(result["aquaculture_data"]["name"], "Acuicultura")
+
+
+# ---------------------------------------------------------------------------
+# Activity filter: indicator aggregates cover only the selected activities
+# ---------------------------------------------------------------------------
+
+class TestIndicatorsFollowActivityFilter(unittest.TestCase):
+    """A report filtered to some activities must not show project-wide area, heads or catch."""
+
+    AGGREGATES = {
+        "total_area": 7, "total_heads": 0, "total_tonnes_of_catch": 0,
+        "livestock_heads": [], "small_fishery_types": [],
+        "large_fishery_data": {}, "aquaculture_data": {},
+        "land_types": [], "soc": None,
+    }
+
+    def _call(self, *, selected, frozen=None):
+        from api.reports.html_context import build_template_context
+        project = _make_project()
+        activities = []
+        for name in ("Perennial", "Livestock"):
+            a = Mock()
+            a.name = name
+            activities.append(a)
+        project.activities.all.return_value = activities
+        result = _make_project_result(project=project)
+        result.activity_results = [Mock(title=name) for name in selected]
+        result.frozen_indicators = frozen
+        with (
+            patch("api.reports.html_context._compute_gas_totals", return_value={
+                "gas_totals_w": {g: 0.0 for g in ["CO2", "CH4", "N2O"]},
+                "gas_totals_wo": {g: 0.0 for g in ["CO2", "CH4", "N2O"]},
+                "primary_ghg": "CO2", "primary_ghg_emissions": 0.0,
+                "secondary_ghg": "CH4", "secondary_ghg_emissions": 0.0,
+                "tertiary_ghg": "N2O", "tertiary_ghg_emissions": 0.0,
+            }),
+            patch("api.reports.html_context._compute_activity_contexts", return_value=[]),
+            patch("api.reports.html_context._compute_indicator_aggregates",
+                  return_value=dict(self.AGGREGATES)) as aggregates,
+            patch("api.reports.html_context._build_chart_data", return_value=("c", "g")),
+            patch("api.reports.html_context._load_fao_logo", return_value="logo"),
+            patch("django.utils.translation.activate"),
+        ):
+            ctx = build_template_context(result)
+        return ctx, aggregates
+
+    def test_live_filtered_report_aggregates_only_selected_activities(self):
+        ctx, aggregates = self._call(selected=["Perennial"])
+        self.assertEqual(list(aggregates.call_args.args[0]), ["Perennial"])
+        self.assertEqual(ctx["total_area"], 7)
+
+    def test_frozen_filtered_report_recomputes_and_keeps_frozen_soc(self):
+        frozen = {**self.AGGREGATES, "total_area": 4000, "soc": 47.0}
+        ctx, aggregates = self._call(selected=["Perennial"], frozen=frozen)
+        self.assertEqual(list(aggregates.call_args.args[0]), ["Perennial"])
+        self.assertEqual(ctx["total_area"], 7)
+        self.assertEqual(ctx["soc"], 47.0)
+
+    def test_frozen_unfiltered_report_uses_frozen_indicators(self):
+        frozen = {**self.AGGREGATES, "total_area": 4000, "soc": 47.0}
+        ctx, aggregates = self._call(selected=["Perennial", "Livestock"], frozen=frozen)
+        aggregates.assert_not_called()
+        self.assertEqual(ctx["total_area"], 4000)
