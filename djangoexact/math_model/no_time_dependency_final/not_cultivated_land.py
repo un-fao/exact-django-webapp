@@ -65,10 +65,10 @@ class NotCultivatedLand(LandModule):
                     )
                     biomass_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.CO2, [Emission(e, GasTypes.CO2) for e in emissions_biomass_yearly], ActivityTypes.BIOMASS, delay=self.delay)
                     self.result.yearly_emissions_by_sector_by_gas.append(biomass_emission_set)
-                    self.inventory.emissions_by_sector_by_gas.append(InventoryPerGasPerActivity(GasTypes.CO2, self.biomass_start * self.hectares_start *44/12, ActivityTypes.BIOMASS))
 
-                else:
-                    pass
+                # Standing stock at the start: reported even when this scenario has no biomass change to calculate.
+                if self.biomass_start is not None:
+                    self.inventory.emissions_by_sector_by_gas.append(InventoryPerGasPerActivity(GasTypes.CO2, self.biomass_start * self.hectares_start * 44/12, ActivityTypes.BIOMASS))
 
             except Exception as e:
                 traceback.print_exc()

@@ -115,8 +115,8 @@ class FloodedRice(LandModule):
                     self.result.yearly_emissions_by_sector_by_gas.append(straw_burning_set_methane)
                     self.result.yearly_emissions_by_sector_by_gas.append(straw_burning_set_nitrous)
 
-                    self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CH4,0,ActivityTypes.STRAW_BURNING))
-                    self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.N2O,0,ActivityTypes.STRAW_BURNING))
+                    self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CH4, straw_methane_co2 * self.hectares_start, ActivityTypes.STRAW_BURNING))
+                    self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.N2O, straw_nitrous_co2 * self.hectares_start, ActivityTypes.STRAW_BURNING))
                     
             except Exception as e:
                 traceback.print_exc()
@@ -159,10 +159,11 @@ class FloodedRice(LandModule):
                     biomass_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.CO2, [Emission(e, GasTypes.CO2) for e in emissions_biomass_yearly], ActivityTypes.BIOMASS, delay=self.delay)
                     self.result.yearly_emissions_by_sector_by_gas.append(biomass_emission_set)
 
-                    inventory =  InventoryPerGasPerActivity(GasTypes.CO2,self.biomass_start*self.hectares_start *44/12,ActivityTypes.BIOMASS)
-                    self.inventory.emissions_by_sector_by_gas(inventory)
-                else:
-                    pass
+                # Standing stock at the start: reported even when this scenario has no biomass change to calculate.
+                # Minor seasons grow on the main season's land, so they add none.
+                if self.biomass_start is not None:
+                    biomass_stock = 0 if self.is_minor_season else self.biomass_start * self.hectares_start * 44/12
+                    self.inventory.emissions_by_sector_by_gas(InventoryPerGasPerActivity(GasTypes.CO2, biomass_stock, ActivityTypes.BIOMASS))
 
             except Exception as e:
                 traceback.print_exc()

@@ -20,8 +20,7 @@ def line(module, activity):
 
 
 def perennial(agb_start, agb_end, bgb_end, woody_loss=True, growth=False, **extra):
-    module = PerennialCropland(
-        **extra,
+    module = PerennialCropland(**dict(
         hwp_woody_loss=woody_loss,
         **TIMING,
         **SOIL,
@@ -44,7 +43,7 @@ def perennial(agb_start, agb_end, bgb_end, woody_loss=True, growth=False, **extr
         agb_start_default=agb_start,
         agb_end_default=agb_end,
         bgb_end_default=bgb_end,
-    )
+    ) | extra)
     module.calculate_emissions()
     return module
 

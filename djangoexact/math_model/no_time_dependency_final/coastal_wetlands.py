@@ -149,7 +149,9 @@ class CoastalWetland(BaseModule):
 
                     soil_emission_set = YearlyGasActivityEmissionSet(0, GasTypes.CO2, [Emission(e, GasTypes.CO2) for e in emissions_soil_yearly_drainage], ActivityTypes.DRAINAGE, delay=self.delay)
                     self.result.yearly_emissions_by_sector_by_gas.append(soil_emission_set)
-                    inventory = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=0, activity=ActivityTypes.DRAINAGE)
+                    # One year of drainage on the land already drained at the start, unless its soil carbon has run out.
+                    drainage_start = EF_drainage * self.net_drained_start * 44 / 12 if pre_drained_soil_years > 0 else 0
+                    inventory = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=drainage_start, activity=ActivityTypes.DRAINAGE)
                     self.inventory.emissions_by_sector_by_gas.append(inventory)
 
                 except Exception as e:
@@ -192,9 +194,12 @@ class CoastalWetland(BaseModule):
                 )
                 self.result.yearly_emissions_by_sector_by_gas.append(soil_emission_set)
 
-                # Start stocks: the full biomass and 1m soil stocks of the whole module area, not what excavation removes.
-                inventory_biomass = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=biomass_co2 * self.maximum_area_for_water_management, activity=ActivityTypes.BIOMASS)
-                inventory_soil = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=soil_1m * 44 / 12 * self.maximum_area_for_water_management, activity=ActivityTypes.SOIL_CO2_CHANGE)
+                # Start stocks, on the same assumptions as the emissions: land drained at the start has no biomass and
+                # a depleted soil stock; land excavated at the start keeps what excavation leaves of the full stock.
+                undrained_start = max(0, self.maximum_area_for_water_management - max(self.area_drained_start, self.area_excavated_start))
+                soil_stock = undrained_start * soil_1m + self.net_drained_start * pre_drained_soil_1m + self.area_excavated_start * soil_1m * (1 - percentage_c_lost_excavation)
+                inventory_biomass = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=biomass_co2 * undrained_start, activity=ActivityTypes.BIOMASS)
+                inventory_soil = InventoryPerGasPerActivity(gas_type=GasTypes.CO2, value=soil_stock * 44 / 12, activity=ActivityTypes.SOIL_CO2_CHANGE)
                 self.inventory.emissions_by_sector_by_gas.append(inventory_biomass)
                 self.inventory.emissions_by_sector_by_gas.append(inventory_soil)
                 pass

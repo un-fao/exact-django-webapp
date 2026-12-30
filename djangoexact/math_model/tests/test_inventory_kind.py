@@ -76,7 +76,7 @@ def test_forest_management_soil_stock_is_co2():
     assert [row.gas_type for row in soil] == [GasTypes.CO2]
 
 
-def flooded_rice(is_minor_season):
+def flooded_rice(is_minor_season, **overrides):
     """100 ha of rice on soil holding 60 tC/ha."""
     ones = dict.fromkeys(
         [
@@ -85,10 +85,11 @@ def flooded_rice(is_minor_season):
         ],
         1.0,
     )
-    rice = FloodedRice(
+    inputs = dict(
         **ones, implementation_time=1, capitalization_time=9, rate_type="linear", delay=0, hectares_start=100, hectares_end=100, soc_start_default=60.0, soc_end_default=60.0,
-        biomass_start_default=0.0, biomass_end_default=0.0, calculate_soc_som=True, calculate_biomass=False, straw_burnt=False, is_minor_season=is_minor_season,
+        biomass_start_default=4.7, biomass_end_default=0.0, calculate_soc_som=True, calculate_biomass=False, straw_burnt=False, is_minor_season=is_minor_season,
     )
+    rice = FloodedRice(**inputs | overrides)
     rice.calculate_emissions()
     return {(row.activity, row.gas_type): row.value for row in rice.inventory.emissions_by_sector_by_gas}
 
@@ -111,18 +112,48 @@ def test_flooded_rice_ch4_is_the_emission_of_one_year_at_the_start():
     assert rows[ActivityTypes.CH4_EMITTED_RICE, GasTypes.CH4] == pytest.approx(3**0.59 * 100 / 1000)
 
 
-def test_coastal_wetland_start_stocks_are_the_full_stocks_of_the_whole_area():
-    """50 ha holding 14 tC/ha of biomass and 100 tC/ha of soil; excavation losing half the soil carbon does not change the start stocks."""
-    wetland = CoastalWetland(
+def test_flooded_rice_biomass_stock_is_counted_once_and_left_out_without_data():
+    biomass = ActivityTypes.BIOMASS, GasTypes.CO2
+    assert flooded_rice(is_minor_season=False)[biomass] == pytest.approx(4.7 * 100 * 44 / 12)
+    assert flooded_rice(is_minor_season=True)[biomass] == 0
+    assert biomass not in flooded_rice(is_minor_season=False, biomass_start_default=None)
+
+
+def test_flooded_rice_straw_burning_is_one_year_on_the_start_hectares():
+    """Straw 2 t/ha, all factors 1, 100 ha / 1000: not the ten years of the project."""
+    rows = flooded_rice(is_minor_season=False, straw_burnt=True)
+    assert rows[ActivityTypes.STRAW_BURNING, GasTypes.CH4] == pytest.approx(0.2)
+    assert rows[ActivityTypes.STRAW_BURNING, GasTypes.N2O] == pytest.approx(0.2)
+
+
+def coastal_wetland_rows(**overrides):
+    """50 ha holding 14 tC/ha of biomass and 100 tC/ha of soil; drainage emits 1 tC/ha/year, excavation loses half the soil carbon."""
+    inputs = dict(
         implementation_time=1, capitalization_time=9, rate_type="linear", delay=0, maximum_area_for_water_management=50.0,
-        area_drained_start=10.0, area_drained_end=20.0, area_excavated_start=0.0, area_excavated_end=5.0, area_revegated_start=0.0, area_revegated_end=0.0,
+        area_drained_start=0.0, area_drained_end=20.0, area_excavated_start=0.0, area_excavated_end=5.0, area_revegated_start=0.0, area_revegated_end=0.0,
         agb_default=0.0, bgb_default=0.0, litter_default=0.0, deadwood_default=0.0, agb_tier_2=10.0, bgb_tier_2=2.0, litter_tier_2=1.0, deadwood_tier_2=1.0,
         soil_1m_default=100.0, EF_drainage_default=1.0, percentage_c_lost_excavation_default=0.5,
         ef_rewetting_carbon_default=0.0, ef_rewetting_methane_default=0.0, methane_constant=1.0, mangrove_factor=1.0,
     )
+    wetland = CoastalWetland(**inputs | overrides)
     wetland.calculate_emissions()
-    stocks = defaultdict(float)
+    rows = defaultdict(float)
     for row in wetland.inventory.emissions_by_sector_by_gas:
-        stocks[row.activity, row.gas_type] += row.value
-    assert stocks[ActivityTypes.BIOMASS, GasTypes.CO2] == pytest.approx(14 * 50 * 44 / 12)
-    assert stocks[ActivityTypes.SOIL_CO2_CHANGE, GasTypes.CO2] == pytest.approx(100 * 50 * 44 / 12)
+        rows[row.activity] += row.value * 12 / 44
+    return rows[ActivityTypes.BIOMASS], rows[ActivityTypes.SOIL_CO2_CHANGE], rows[ActivityTypes.DRAINAGE]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "biomass", "soil", "drainage"),
+    [
+        ({}, 14 * 50, 100 * 50, 0),
+        # Drained land: no biomass, 20 years of drainage already gone from its soil, one year of drainage emitted.
+        ({"area_drained_start": 10.0}, 14 * 40, 100 * 40 + 80 * 10, 10),
+        # 4 of the 10 drained hectares are excavated: they keep half the full soil stock and no longer emit from drainage.
+        ({"area_drained_start": 10.0, "area_excavated_start": 4.0}, 14 * 40, 100 * 40 + 80 * 6 + 50 * 4, 6),
+        # Soil carbon exhausted before the project: nothing left to hold or to emit.
+        ({"area_drained_start": 10.0, "EF_drainage_default": 10.0}, 14 * 40, 100 * 40, 0),
+    ],
+)
+def test_coastal_wetland_start_follows_the_assumptions_of_the_emissions(overrides, biomass, soil, drainage):
+    assert coastal_wetland_rows(**overrides) == pytest.approx((biomass, soil, drainage))
