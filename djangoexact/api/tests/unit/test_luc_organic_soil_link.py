@@ -27,7 +27,7 @@ class LucOrganicSoilLinkTestCase(APITestCaseMixin):
         self.forest = models.ModuleType.objects.get(class_name="ForestManagement")
         self.organic_soil_type = models.ModuleType.objects.get(class_name="OrganicSoil")
 
-    def build(self, land_use_change, activity_id=None, module_types=()):
+    def build(self, land_use_change, activity_id=None, module_types=(), module_type_w=None):
         data = {
             "name": "Organic soil link",
             "project": self.project.id,
@@ -40,7 +40,7 @@ class LucOrganicSoilLinkTestCase(APITestCaseMixin):
         if land_use_change:
             data["land_use_change"] = {
                 "module_type_start": self.annual.id,
-                "module_type_w": self.forest.id,
+                "module_type_w": (module_type_w or self.forest).id,
                 "module_type_wo": self.annual.id,
             }
         view = ActivityViewSet.as_view({"post": "build"})
@@ -60,6 +60,18 @@ class LucOrganicSoilLinkTestCase(APITestCaseMixin):
         activity = self.build(land_use_change=False, module_types=[self.annual])
         self.build(land_use_change=True, activity_id=activity.id)
         self.assert_linked(activity)
+
+    def test_changing_land_use_drops_cached_results_of_kept_modules(self):
+        # Organic soil takes its EFs from the LUC module types but is only re-saved when the area changes,
+        # so a duplicated activity kept serving the results of its original land use.
+        activity = self.build(land_use_change=True)
+        models.OrganicSoil.objects.filter(activity=activity).update(cached_results_total={"stale": 1}, last_cached_at="2026-01-01T00:00Z")
+
+        grassland = models.ModuleType.objects.get(class_name="Grassland")
+        self.build(land_use_change=True, activity_id=activity.id, module_type_w=grassland)
+        soil = models.OrganicSoil.objects.get(activity=activity)
+        self.assertIsNone(soil.cached_results_total)
+        self.assertIsNone(soil.last_cached_at)
 
     def test_rebuild_relinks_broken_link(self):
         activity = self.build(land_use_change=True)
