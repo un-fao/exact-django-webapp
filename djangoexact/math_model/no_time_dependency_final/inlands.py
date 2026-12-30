@@ -77,6 +77,8 @@ class AnnexedModule(BaseModule):
     ef_n2o_rewetting_final: float
     ef_n2o_rewetting_final_tier_2: Optional[float]  # REWETTING EMISSIONS FINAL
     maximum_area_for_water_management: float
+    # Area the soil fire burns; None burns the whole area_affected_by_action_end.
+    fire_area_end: Optional[float] = None
 
     def calculate_emissions(
         self,
@@ -100,12 +102,13 @@ class AnnexedModule(BaseModule):
 
             try:
                 dry_matter_ref_fire = self.dry_matter_ref_fire if self.dry_matter_tier_2_fire is None else self.dry_matter_tier_2_fire
+                fire_area = self.area_affected_by_action_end if self.fire_area_end is None else self.fire_area_end
 
-                if self.fire_boolean_end and self.fire_periodicity_end < self.implementation_time + self.capitalization_time and self.area_affected_by_action_end != 0 and dry_matter_ref_fire != 0:
+                if self.fire_boolean_end and self.fire_periodicity_end < self.implementation_time + self.capitalization_time and fire_area != 0 and dry_matter_ref_fire != 0:
                     co2, co, ch4 = fire_co2_co_ch4(
                         self.fire_periodicity_end,
                         dry_matter_ref_fire,
-                        self.area_affected_by_action_end,
+                        fire_area,
                         self.rate_type,
                         self.implementation_time,
                         self.capitalization_time,
@@ -119,19 +122,19 @@ class AnnexedModule(BaseModule):
                     emissions_co2_yearly = breakdown_proportionally_to_values(
                         co2,
                         compute_yearly_or_half_year_cumulative(
-                            0, self.area_affected_by_action_end * dry_matter_ref_fire, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True
+                            0, fire_area * dry_matter_ref_fire, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True
                         ),
                     )
                     emissions_co_yearly = breakdown_proportionally_to_values(
                         co,
                         compute_yearly_or_half_year_cumulative(
-                            0, self.area_affected_by_action_end * dry_matter_ref_fire, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True
+                            0, fire_area * dry_matter_ref_fire, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True
                         ),
                     )
                     emissions_ch4_yearly = breakdown_proportionally_to_values(
                         ch4,
                         compute_yearly_or_half_year_cumulative(
-                            0, self.area_affected_by_action_end * dry_matter_ref_fire, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True
+                            0, fire_area * dry_matter_ref_fire, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True
                         ),
                     )
 
