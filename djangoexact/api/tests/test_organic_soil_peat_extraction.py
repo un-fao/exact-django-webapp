@@ -72,8 +72,8 @@ class OrganicSoilPeatExtractionTestCase(APITestCaseMixin):
 
         self.assertEqual(set(calculator.peat_extraction_inputs_w), LEGACY_PEAT_KEYS)
         self.assertEqual(set(calculator.peat_extraction_inputs_wo), LEGACY_PEAT_KEYS)
-        # Legacy height path: 0.4 x 0.24 density proxy x 100 ha x 2 x 100 x carbon fraction 1 x 44/12
-        self.assertAlmostEqual(self._offsite_baseline(calculator), 0.4 * 0.24 * 100 * 2.0 * 100 * 44 / 12)
+        # Height path: 100 ha x 2 cm x 100 m3/(ha cm) x 0.24 t C/m3 (Table 7.5, volume-based only) x 44/12
+        self.assertAlmostEqual(self._offsite_baseline(calculator), 0.24 * 100 * 2.0 * 100 * 44 / 12)
         self.assertAlmostEqual(calculator.ef_onsite_start.co2, 4.85)
         self.assertAlmostEqual(calculator.ef_onsite_w.co2, 4.85)
 

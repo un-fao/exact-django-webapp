@@ -1029,7 +1029,7 @@ class OrganicSoilReport(BaseModuleReport):
             MetadataWrite(9, 1, "Height of extraction (cm/year)"),
             MetadataWrite(10, 1, "Peat used for energy (yes/no)"),
             MetadataWrite(11, 1, "Type of peat"),
-            MetadataWrite(12, 1, "Peat density (t/m3)"),
+            MetadataWrite(12, 1, "Peat carbon content (tC/m3 air-dry peat)"),
         ]
 
         if (m.is_start() and luc is not None
