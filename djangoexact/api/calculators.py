@@ -7227,18 +7227,20 @@ class ForestManagementCalculator(LandModuleCalculator):
         if not self.agb_growth and (not self.has_t2_growth_start or not self.has_t2_growth_w or not self.has_t2_growth_wo):
             raise ValueError(AGB_GROWTH_NOT_FOUND)
 
-        before_2_yrs = self.agb_growth.value_upto_20_years
-        after_20_yrs = self.agb_growth.value_after_20_years
-
-        self.rshoot_before_20_yrs = ipcc.ForestManagementRootToShoot.objects.get_max_below_threshold(**crluft, threshold=before_2_yrs)
+        # Root-to-shoot classes are AGB stock ranges (IPCC Table 4.4, e.g. <=125 / >125 tAGB/ha); the maths compares
+        # the AGB stock to the threshold, so fetch the lowest class and the one above it, not classes by growth rate.
+        self.rshoot_before_20_yrs = ipcc.ForestManagementRootToShoot.objects.get_max_below_threshold(**crluft, threshold=0)
         if not self.rshoot_before_20_yrs:
             raise ValueError(RSHOOT_UNDER_20_NOT_FOUND)
-        if self.rshoot_before_20_yrs.threshold is None:
-            self.rshoot_before_20_yrs.threshold = 0
 
-        self.rshoot_after_20_yrs = ipcc.ForestManagementRootToShoot.objects.get_max_below_threshold(**crluft, threshold=after_20_yrs)
+        if self.rshoot_before_20_yrs.threshold is None:
+            self.rshoot_after_20_yrs = self.rshoot_before_20_yrs
+        else:
+            self.rshoot_after_20_yrs = ipcc.ForestManagementRootToShoot.objects.get_max_below_threshold(**crluft, threshold=self.rshoot_before_20_yrs.threshold)
         if not self.rshoot_after_20_yrs:
             raise ValueError(RSHOOT_OVER_20_NOT_FOUND)
+        if self.rshoot_before_20_yrs.threshold is None:
+            self.rshoot_before_20_yrs.threshold = 0
 
         self.agb_under_20 = self.forest.get_agb_growth_ref(land_use_type=land_use_type, from_year=0)
 
