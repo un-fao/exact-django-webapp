@@ -461,6 +461,9 @@ class PeatExtraction(BaseModule):
     extraction_height_end: float
 
     peat_density_tier_2_default: Optional[float] = None
+    # Peat burned for energy: its CO2 belongs to the Energy sector (IPCC 2006 Vol. 4 Ch. 7.2.1.1), not off-site here.
+    peat_for_energy_start: bool = False
+    peat_for_energy_end: bool = False
 
     def __post_init__(self):
         super().__post_init__()
@@ -537,8 +540,8 @@ class PeatExtraction(BaseModule):
                 mass_tonnes = self.weight_peat * self.conversion_factor_volume / self.c_fraction_ref if self.mass_tonnes_tier_2 is None else self.mass_tonnes_tier_2
                 air_dry_weight_start, air_dry_weight_end = yearly_emissions_calculation(mass_tonnes, self.hectares_start, self.hectares_end, self.extraction_height_start, self.extraction_height_end)
 
-                em_start = air_dry_weight_start * self.c_fraction_ref * 44 / 12
-                em_end = air_dry_weight_end * self.c_fraction_ref * 44 / 12
+                em_start = 0 if self.peat_for_energy_start else air_dry_weight_start * self.c_fraction_ref * 44 / 12
+                em_end = 0 if self.peat_for_energy_end else air_dry_weight_end * self.c_fraction_ref * 44 / 12
 
                 offsite_emissions_yearly = compute_yearly_or_half_year_cumulative(em_start, em_end, self.implementation_time, self.capitalization_time, self.rate_type, interim_values=True)
                 offsite_emissions_total = sum(offsite_emissions_yearly)
