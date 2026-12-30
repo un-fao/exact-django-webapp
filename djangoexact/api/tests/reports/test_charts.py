@@ -44,7 +44,7 @@ class GasRowsTestCase(SimpleTestCase):
     def test_gas_keeps_its_color_when_other_gases_are_absent(self):
         rows = charts.gas_rows(_gases(N2O=5.0), ZERO_GASES)
 
-        self.assertEqual(rows[0][2], "#1baf7a")
+        self.assertEqual(rows[0][2], "#6b3f94")
 
 
 class LocalizationTestCase(SimpleTestCase):
