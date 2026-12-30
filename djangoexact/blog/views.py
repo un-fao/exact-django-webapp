@@ -1,20 +1,12 @@
-from django.shortcuts import render
-import blog.models as models
-from rest_framework import viewsets
-import blog.serializers as serializers
-from api.views import AuthenticatedViewSet
+from django.shortcuts import redirect, render
+
+from release_notes.models import ReleaseNote
 
 
 def home(request):
-    posts = models.Post.objects.all()
-    return render(request, "blog_home.html", {"posts": posts})
+    return render(request, "blog_home.html", {"release_notes": ReleaseNote.objects.prefetch_related("changes")})
 
 
 def post_detail(request, slug):
-    post = models.Post.objects.get(slug=slug)
-    return render(request, "post_detail.html", {"post": post})
-
-
-class PostViewSet(viewsets.ModelViewSet, AuthenticatedViewSet):
-    queryset = models.Post.objects.all()
-    serializer_class = serializers.PostSerializer
+    # Each post used to have its own page; the list now shows everything.
+    return redirect("home")

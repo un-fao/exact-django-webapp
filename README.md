@@ -254,7 +254,8 @@ exact-django-webapp/
 │   │   └── no_time_dependency_final/  # Emission factor calculations
 │   ├── ipcc/                     # IPCC reference data app
 │   ├── accounts/                 # Users, JWT + Firebase auth, permissions
-│   ├── blog/                     # In-app news and announcements
+│   ├── release_notes/            # Public release notes API, edited in the Django admin
+│   ├── blog/                     # Public HTML page of the release notes
 │   ├── minitool/                 # Lightweight standalone calculator
 │   ├── static/, media/, locale/  # Assets, uploads, translations
 │   └── requirements.txt

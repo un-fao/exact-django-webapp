@@ -115,6 +115,7 @@ INSTALLED_APPS = [
     "minitool",
     "admin_scripts",
     "biodiversity_map",
+    "release_notes",
     "corsheaders",
 ]
 

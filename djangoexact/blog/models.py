@@ -4,6 +4,8 @@ from slugify import slugify
 
 
 class Post(models.Model):
+    """Unused since release_notes 0001 copied the posts. The table stays as their backup."""
+
     title = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
     excerpt = models.TextField(null=True, blank=True, max_length=250)
