@@ -986,6 +986,7 @@ class ActivityBuilderSerializer(serializers.Serializer):
     climate_t2 = serializers.PrimaryKeyRelatedField(queryset=Climate.objects.all(), required=False, allow_null=True)
     moisture_t2 = serializers.PrimaryKeyRelatedField(queryset=Moisture.objects.all(), required=False, allow_null=True)
     soil_type_t2 = serializers.PrimaryKeyRelatedField(queryset=SoilType.objects.all(), required=False, allow_null=True)
+    soc_t2 = serializers.FloatField(required=False, allow_null=True)
     duration_t2 = serializers.IntegerField(required=False, allow_null=True)
     start_year_t2 = serializers.IntegerField(required=False, allow_null=True)
     last_year_of_accounting_t2 = serializers.IntegerField(required=False, allow_null=True)
@@ -1056,6 +1057,7 @@ class ActivityBuilderSerializer(serializers.Serializer):
             moisture_t2=self.validated_data.get("moisture_t2", None),
             duration_t2=self.validated_data.get("duration_t2", None),
             soil_type_t2=self.validated_data.get("soil_type_t2", None),
+            soc_t2=self.validated_data.get("soc_t2", None),
             start_year_t2=self.validated_data.get("start_year_t2", None),
             last_year_of_accounting_t2=self.validated_data.get("last_year_of_accounting_t2", None),
             conditionality=self.validated_data.get("conditionality", None),
